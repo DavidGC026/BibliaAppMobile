@@ -132,13 +132,36 @@ export async function searchCachedBible(bibleId: number, query: string, selected
   return { verses, bibleId: target, total: verses.length, isReference: false, hasMore: matches.length > 150 };
 }
 
+// SQLite compara solo las mayúsculas ASCII con LIKE. Con GLOB podemos
+// aceptar las variantes españolas en la consulta sin reescribir los textos.
+const searchGroups = new Map<string, string>();
+for (const letters of ['aAáÁàÀäÄâÂ', 'eEéÉèÈëËêÊ', 'iIíÍìÌïÏîÎ', 'oOóÓòÒöÖôÔ', 'uUúÚùÙüÜûÛ', 'nNñÑ', 'cCçÇ']) {
+  for (const letter of letters) searchGroups.set(letter, '[' + letters + ']');
+}
+
+function searchPattern(query: string) {
+  let pattern = '*';
+  for (const letter of query.normalize('NFC')) {
+    if ('*?[]'.includes(letter)) {
+      // Los símbolos del usuario son texto literal, incluso los corchetes.
+      pattern += '[' + letter + ']';
+    } else {
+      const group = searchGroups.get(letter);
+      pattern += group ?? (/[a-zA-Z]/.test(letter)
+        ? '[' + letter.toLowerCase() + letter.toUpperCase() + ']'
+        : letter);
+    }
+  }
+  return pattern + '*';
+}
+
 export async function searchLocalVerses(bibleId: number, query: string, limit = 150): Promise<Verse[]> {
-  const term = '%' + query.replace(/[!%_]/g, '!$&') + '%';
+  const term = searchPattern(query);
   const rows = await getAll<{ id: number; book_id: number; chapter: number; verse: number; text: string; book_name: string }>(
     `SELECT v.id, v.book_id, v.chapter, v.verse, v.text, b.book_name
      FROM verses v
      JOIN books b ON b.bible_id = v.bible_id AND b.book_id = v.book_id
-     WHERE v.bible_id = ? AND (v.text LIKE ? ESCAPE '!' OR b.book_name LIKE ? ESCAPE '!')
+     WHERE v.bible_id = ? AND (v.text GLOB ? OR b.book_name GLOB ?)
      ORDER BY v.book_id, v.chapter, v.verse
      LIMIT ?`,
     [bibleId, term, term, limit],

@@ -1,6 +1,8 @@
 # BibliaAPP para Android
 
-La entrega de distribución directa es 4.5.3, código 62. Conserva la identidad de 4.5.2. Al abrir la aplicación con red se pueden corregir las referencias divididas que ya estén guardadas. Las versiones nuevas del servidor y el cliente comprueban el permiso de descarga.
+La entrega de distribución directa es 4.5.4, código 63. Conserva la identidad de 4.5.2. Al abrir la aplicación con red se pueden corregir las referencias divididas que ya estén guardadas. Las versiones nuevas del servidor y el cliente comprueban el permiso de descarga.
+
+La búsqueda sin conexión acepta frases con o sin tilde y conserva la ortografía de la edición al leer y copiar.
 
 ## Preparación
 
