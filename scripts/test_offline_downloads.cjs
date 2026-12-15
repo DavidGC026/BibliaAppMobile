@@ -32,17 +32,30 @@ for line in sys.stdin.buffer:
         print(json.dumps({'result': result}), flush=True)
     except Exception as error:
         print(json.dumps({'error': str(error)}), flush=True)
+db.close()
   `);
   fs.writeFileSync(sqlite, `
     const { spawn } = require('node:child_process');
     const { createInterface } = require('node:readline');
     const worker = spawn('python3', [${JSON.stringify(bridge)}, ${JSON.stringify(path.join(temporary, 'downloads.db'))}]);
     const pending = [];
+    let failure;
+    function fail(error) {
+      failure ??= error;
+      for (const task of pending.splice(0)) task.reject(failure);
+    }
+    worker.once('error', fail);
+    worker.stdin.on('error', fail);
+    const closed = new Promise(resolve => worker.once('close', (code, signal) => {
+      if (code !== 0 || pending.length) fail(new Error('El puente SQLite terminó antes de tiempo: ' + (signal || code)));
+      resolve();
+    }));
     createInterface({ input: worker.stdout }).on('line', line => {
       const reply = JSON.parse(line), task = pending.shift();
       reply.error ? task.reject(new Error(reply.error)) : task.resolve(reply.result);
     });
     const query = (method, sql, params = []) => new Promise((resolve, reject) => {
+      if (failure) return reject(failure);
       if (global.failWrite?.(sql, params)) { reject(new Error('Disco lleno')); return; }
       pending.push({ resolve, reject });
       worker.stdin.write(JSON.stringify({ method, sql, params }) + '\\n');
@@ -59,7 +72,11 @@ for line in sys.stdin.buffer:
       },
     };
     exports.openDatabaseAsync = async () => db;
-    exports.close = () => worker.stdin.end();
+    exports.close = async () => {
+      worker.stdin.end();
+      await closed;
+      if (failure) throw failure;
+    };
   `);
   fs.writeFileSync(api, `
     const request = async (kind, page, response) => {
@@ -230,8 +247,12 @@ for line in sys.stdin.buffer:
     assert.deepEqual(global.requests, [['dictionary', 1], ['dictionary', 2], ['references', 1], ['references', 2]]);
     console.log('Descargas: reanudación por libro/página, rollback, cola única, segundo plano, reinicio y alternativa sin módulo nativo correctos.');
   } finally {
-    require(sqlite).close();
-    fs.rmSync(temporary, { recursive: true, force: true });
+    // Windows bloquea el archivo de SQLite hasta que termina el proceso de Python.
+    try {
+      await require.cache[sqlite]?.exports.close();
+    } finally {
+      await fs.promises.rm(temporary, { recursive: true, force: true, maxRetries: 4 });
+    }
   }
 }
 
