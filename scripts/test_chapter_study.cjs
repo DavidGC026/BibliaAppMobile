@@ -13,7 +13,7 @@ async function main() {
   const bridgePath = path.join(temporary, 'sqlite.py');
   fs.writeFileSync(bridgePath, `
 import json, sqlite3, sys
-request = json.load(sys.stdin)
+request = json.load(sys.stdin.buffer)
 db = sqlite3.connect(sys.argv[1])
 db.row_factory = sqlite3.Row
 if request['method'] == 'exec':

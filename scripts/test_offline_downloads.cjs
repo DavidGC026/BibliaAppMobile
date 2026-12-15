@@ -16,7 +16,7 @@ async function main() {
 import json, sqlite3, sys
 db = sqlite3.connect(sys.argv[1], isolation_level=None)
 db.row_factory = sqlite3.Row
-for line in sys.stdin:
+for line in sys.stdin.buffer:
     request = json.loads(line)
     try:
         if request['method'] == 'exec':
