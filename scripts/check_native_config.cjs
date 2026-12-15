@@ -58,6 +58,11 @@ if (!fs.existsSync(GRADLE)) {
 }
 
 const gradle = fs.readFileSync(GRADLE, 'utf8')
+const { BUNDLE_INPUTS } = require('../plugins/withDependencyBundleInputs')
+if (!gradle.includes(BUNDLE_INPUTS.trim())) {
+  fail('El bundle no invalida su caché cuando cambian las dependencias',
+    'Aplicar el plugin plugins/withDependencyBundleInputs antes de compilar')
+}
 const pick = (re, what) => {
   const m = gradle.match(re)
   if (!m) fail(`No se pudo leer ${what} de android/app/build.gradle`)

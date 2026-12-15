@@ -155,7 +155,13 @@ export default function FeedScreen() {
           />
         )
       }
-      renderItem={({ item }) => <FeedPostCard post={item} onUpdate={updatePost} />}
+      renderItem={({ item }) => (
+        <FeedPostCard
+          post={item}
+          onUpdate={updatePost}
+          onRemove={(postId) => setPosts((prev) => prev.filter((p) => p.id !== postId))}
+        />
+      )}
     />
   );
 }

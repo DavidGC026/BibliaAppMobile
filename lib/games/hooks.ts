@@ -3,12 +3,13 @@
 import { useEffect, useRef, useState } from "react"
 import { createMemoryGame, createOrderQuestions, createVerseQuestions, flipMemoryCard, isOrdered, memoryScore, nextWord, normalizeAnswer, wordScore, type GameVerse } from "./engine"
 import type { GameResult } from "./progress"
-import type { GameId } from "./content"
+import type { GameId, QuizId } from "./content"
 import { seededRandom } from "./catalog"
 import type { RoundContext } from "./round"
 import type { OnReviewAttempt, ReviewAttempt } from "./review"
 import type { RoundCheckpoint } from "./saved-round"
 import { selectLevelVerses } from "./training"
+import { createQuizQuestions } from "./quiz"
 
 export type OnGameComplete = (result: GameResult) => void
 
@@ -46,7 +47,7 @@ function verseTarget(kind: "complete" | "order", verse: GameVerse, bibleId: numb
 }
 export function useVerseGame(verses: readonly GameVerse[], onComplete: OnGameComplete, context: RoundContext & { bibleId?: number } = {}) {
   const focus = context.settings?.review
-  const [questions] = useState(() => createVerseQuestions(selectLevelVerses(verses, focus ? undefined : context.settings?.level), focus ? 1 : 5, context.settings ? seededRandom(`${context.settings.seed}:complete`) : Math.random, focus && focus.kind !== "wordle" ? focus.passage : undefined))
+  const [questions] = useState(() => createVerseQuestions(selectLevelVerses(verses, focus ? undefined : context.settings?.level), focus ? 1 : 5, context.settings ? seededRandom(`${context.settings.seed}:complete`) : Math.random, focus && "passage" in focus ? focus.passage : undefined, context.settings?.choiceCount))
   const [answers, setAnswers] = useState<string[]>(() => (context.checkpoint?.answers ?? []).filter((answer): answer is string => typeof answer === "string").slice(0, questions.length))
   const [index, setIndex] = useState(() => Math.min(context.checkpoint?.index ?? 0, answers.length, questions.length))
   const [draft, setDraft] = useState(context.checkpoint?.draft ?? "")
@@ -137,7 +138,7 @@ export function useOrderGame(verses: readonly GameVerse[], onComplete: OnGameCom
   const focus = context.settings?.review
   const [questions] = useState(() => {
     const eligible = verses.filter(verse => { const tokens = verse.text.trim().split(/\s+/u); return tokens.length >= 3 && tokens.length <= 40 && new Set(tokens).size > 1 })
-    return createOrderQuestions(selectLevelVerses(eligible, focus ? undefined : context.settings?.level, 3), focus ? 1 : 3, context.settings ? seededRandom(`${context.settings.seed}:order`) : Math.random, focus && focus.kind !== "wordle" ? focus.passage : undefined)
+    return createOrderQuestions(selectLevelVerses(eligible, focus ? undefined : context.settings?.level, 3), focus ? 1 : 3, context.settings ? seededRandom(`${context.settings.seed}:order`) : Math.random, focus && "passage" in focus ? focus.passage : undefined)
   })
   const [answers, setAnswers] = useState<boolean[]>(() => (context.checkpoint?.answers ?? []).filter((answer): answer is boolean => typeof answer === "boolean").slice(0, questions.length))
   const [index, setIndex] = useState(() => Math.min(context.checkpoint?.index ?? 0, answers.length, questions.length))
@@ -163,5 +164,35 @@ export function useOrderGame(verses: readonly GameVerse[], onComplete: OnGameCom
       setAnswers(current => current.length === index ? [...current, !reveal && isOrdered(question.tokens, selected)] : current)
     },
     next() { if (answered) { setSelected([]); setIndex(current => current === index ? Math.min(current + 1, questions.length) : current) } },
+  }
+}
+
+export function useQuizGame(kind: QuizId, onComplete: OnGameComplete, context: RoundContext = {}) {
+  const focus = context.settings?.review
+  const [questions] = useState(() => createQuizQuestions(context.settings?.pairs ?? [], kind, seededRandom(`${context.settings?.seed ?? context.roundId}:${kind}`), context.settings?.choiceCount, focus && "pair" in focus ? focus.pair : undefined))
+  const [answers, setAnswers] = useState<string[]>(() => {
+    const restored: string[] = []
+    for (const answer of context.checkpoint?.answers ?? []) {
+      if (typeof answer !== "string" || !questions[restored.length]?.options.includes(answer)) break
+      restored.push(answer)
+    }
+    return restored
+  })
+  const [index, setIndex] = useState(() => Math.min(context.checkpoint?.index ?? 0, answers.length, questions.length))
+  const question = questions[index]
+  const answered = answers.length > index
+  const finished = questions.length > 0 && index === questions.length
+  const correctCount = answers.filter((answer, position) => answer === questions[position].answer).length
+  const score = questions.length ? Math.round(correctCount / questions.length * 100) : 0
+  useCompletion(kind, finished, score, correctCount === questions.length, onComplete, context.roundId)
+  useRoundCheckpoint({ started: true, answers, index }, context)
+  useReviewReport(answered && question ? String(index) : null, answered && question ? { target: { kind, pair: question.pair }, correct: answers[index] === question.answer } : null, context.onAttempt)
+  return {
+    questions, question, answers, index, answered, finished, correctCount, score,
+    answer(value: string) {
+      if (!question || answered || !question.options.includes(value)) return
+      setAnswers(current => current.length === index ? [...current, value] : current)
+    },
+    next() { if (answered) setIndex(current => current === index ? Math.min(current + 1, questions.length) : current) },
   }
 }

@@ -6,6 +6,7 @@ import { GAME_CATALOG } from '@/lib/games/content';
 import { WORD_CATEGORIES } from '@/lib/games/catalog';
 import { LEVEL_LABELS, type LevelChoice } from '@/lib/games/training';
 import type { GamesSession } from '@/lib/games/session';
+import { parseChoiceCount } from '@/lib/games/quiz';
 import { GameButton, GameCard, GameText, LiveMessage, styles } from './ui';
 
 export function FreeOptions({ session }: { session: GamesSession }) {
@@ -14,8 +15,11 @@ export function FreeOptions({ session }: { session: GamesSession }) {
   const pickerProps = { style: { color: colors.text, backgroundColor: colors.card }, itemStyle: { color: colors.text }, dropdownIconColor: colors.text };
   return <GameCard>
     <GameButton secondary label={expanded ? "Cerrar opciones de práctica" : "Personalizar práctica"} expanded={expanded} onPress={() => setExpanded(!expanded)} />
-    <GameText muted>Wordle: {session.availableWords} palabras · Dificultad {LEVEL_LABELS[session.levelChoice].toLowerCase()}</GameText>
-    {expanded && <View style={styles.column}><GameText>Longitud de Wordle</GameText>
+    <GameText muted>{session.choiceCount} opciones · Wordle: {session.availableWords} palabras · Dificultad {LEVEL_LABELS[session.levelChoice].toLowerCase()}</GameText>
+    {expanded && <View style={styles.column}>
+    <GameText>Opciones de respuesta</GameText><Picker accessibilityLabel="Opciones de respuesta" selectedValue={session.choiceCount} onValueChange={value => session.changeChoiceCount(parseChoiceCount(Number(value)))} {...pickerProps}><Picker.Item label="4 opciones" value={4} /><Picker.Item label="6 opciones" value={6} /></Picker>
+    <GameText muted>Para completar versículos y ¿Quién soy? El reto diario siempre usa 4 opciones.</GameText>
+    <GameText>Longitud de Wordle</GameText>
     <Picker accessibilityLabel="Longitud de Wordle" selectedValue={session.filters.length ?? 'all'} onValueChange={value => session.changeFilters({ ...session.filters, length: Number(value) || null })} {...pickerProps}><Picker.Item label="Todas las longitudes" value="all" />{[4, 5, 6, 7].map(length => <Picker.Item key={length} label={`${length} letras`} value={length} />)}</Picker>
     <GameText>Categoría de Wordle</GameText><Picker accessibilityLabel="Categoría de Wordle" selectedValue={session.filters.category ?? 'all'} onValueChange={value => session.changeFilters({ ...session.filters, category: value === 'all' ? null : String(value) })} {...pickerProps}><Picker.Item label="Todas las categorías" value="all" />{WORD_CATEGORIES.map(category => <Picker.Item key={category} label={category} value={category} />)}</Picker>
     <LiveMessage text={session.availableWords ? `${session.availableWords} palabras disponibles con estos filtros.` : 'No hay palabras con estos filtros. Cambia la longitud o la categoría.'} />

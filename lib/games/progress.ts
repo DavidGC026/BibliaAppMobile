@@ -27,7 +27,7 @@ export interface GamesProgress {
 
 export function emptyProgress(): GamesProgress {
   const stats = () => ({ played: 0, won: 0, best: 0, points: 0 })
-  return { version: 2, games: { complete: stats(), memory: stats(), wordle: stats(), order: stats() }, recentIds: [], wordCycle: [], dailyScores: {}, reviews: [] }
+  return { version: 2, games: { complete: stats(), memory: stats(), wordle: stats(), order: stats(), identity: stats(), truefalse: stats() }, recentIds: [], wordCycle: [], dailyScores: {}, reviews: [] }
 }
 
 export function parseProgress(raw: string | null): GamesProgress {
@@ -48,7 +48,7 @@ export function parseProgress(raw: string | null): GamesProgress {
     if (parsed.dailyScores && typeof parsed.dailyScores === "object") {
       for (const [key, value] of Object.entries(parsed.dailyScores).slice(-480)) {
         const score = value as { score: number; won: boolean }
-        if (/^\d{4}-\d{2}-\d{2}:(complete|memory|wordle|order)$/.test(key) && score && Number.isSafeInteger(score.score) && score.score >= 0 && score.score <= 100 && typeof score.won === "boolean") progress.dailyScores[key] = score
+        if (/^\d{4}-\d{2}-\d{2}:(complete|memory|wordle|order|identity|truefalse)$/.test(key) && score && Number.isSafeInteger(score.score) && score.score >= 0 && score.score <= 100 && typeof score.won === "boolean") progress.dailyScores[key] = score
       }
     }
   } catch { /* Una preferencia dañada no impide jugar. */ }

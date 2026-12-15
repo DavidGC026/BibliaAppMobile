@@ -20,8 +20,12 @@ interface ProfileResponse {
   token?: string;
 }
 
+interface SessionOptions {
+  prepareUser?: (user: User, restoring: boolean) => Promise<void>;
+}
+
 /** Serializa SecureStore y descarta respuestas de un login anterior. */
-export function createSessionController(storage: SessionStorage, getProfile: () => Promise<ProfileResponse>) {
+export function createSessionController(storage: SessionStorage, getProfile: () => Promise<ProfileResponse>, options: SessionOptions = {}) {
   let snapshot: SessionSnapshot = { token: null, user: null };
   let generation = 0;
   let restored = false;
@@ -45,6 +49,8 @@ export function createSessionController(storage: SessionStorage, getProfile: () 
 
   async function save(expected: number, token: string, user: User | null) {
     await persist(expected, async () => {
+      if (user) await options.prepareUser?.(user, false);
+      if (generation !== expected) return;
       await storage.setItemAsync(TOKEN_KEY, token);
       // Una caché de perfil fallida no debe invalidar un token que sí se guardó.
       if (user) await storage.setItemAsync(USER_KEY, JSON.stringify({ sessionToken: token, user })).catch(() => {});
@@ -113,11 +119,16 @@ export function createSessionController(storage: SessionStorage, getProfile: () 
           (!token.startsWith('v2:') && !parsed?.sessionToken ? parsed : null);
         if (cachedUser && Number.isSafeInteger(cachedUser.id) && cachedUser.id > 0) user = cachedUser;
       } catch { /* Una caché dañada se recupera desde el servidor. */ }
+      if (user && options.prepareUser) {
+        await persist(expected, () => options.prepareUser!(user!, true));
+        if (generation !== expected) return;
+      }
       publish({ token, user });
       await refresh();
     } catch {
       // SecureStore puede no estar disponible mientras iOS está bloqueado.
       // No borrar nada; el siguiente regreso a primer plano volverá a intentarlo.
+      if (generation === expected) restored = false;
     }
   }
 

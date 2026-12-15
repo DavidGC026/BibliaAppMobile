@@ -1,8 +1,8 @@
 import { GAME_CATALOG, type GameId } from "./content"
-import { gameDay, parseWord } from "./catalog"
+import { gameDay } from "./catalog"
 import { normalizeAnswer } from "./engine"
 import { emptyProgress, parseProgress, recordResult, type GameResult, type GamesProgress } from "./progress"
-import { parseReview, reviewKey, updateReview, type ReviewAttempt } from "./review"
+import { parseReview, reviewKey, reviewTitle, reviewTopic, updateReview, type ReviewAttempt } from "./review"
 import { parseSavedRound, validId, ROUND_LIFETIME_MS, type SavedRound } from "./saved-round"
 import { dateBefore, filterKey, parseFilters, type LearningActivity, type VerseLevel, type WordCycle, type WordFilters } from "./training"
 
@@ -51,7 +51,7 @@ export function parseOperation(value: unknown): ProgressOperation {
     const roundId = requireRoundId(raw.roundId)
     const result = raw.result
     if (!result || !isGame(result.game) || !Number.isSafeInteger(result.score) || result.score < 0 || result.score > 100 || typeof result.won !== "boolean" || !["free", "daily", "review"].includes(raw.mode)) throw new Error("El resultado de la partida no es válido.")
-    if (result.dailyKey && (!/^\d{4}-\d{2}-\d{2}:(complete|memory|wordle|order)$/.test(result.dailyKey) || !result.dailyKey.endsWith(`:${result.game}`))) throw new Error("El resultado diario no es válido.")
+    if (result.dailyKey && (!/^\d{4}-\d{2}-\d{2}:(complete|memory|wordle|order|identity|truefalse)$/.test(result.dailyKey) || !result.dailyKey.endsWith(`:${result.game}`))) throw new Error("El resultado diario no es válido.")
     if (raw.mode === "daily" && !result.dailyKey || raw.mode !== "daily" && result.dailyKey) throw new Error("La modalidad del resultado no es válida.")
     const level = ["initial", "intermediate", "advanced"].includes(raw.level ?? "") ? raw.level : undefined
     return { ...header, type: raw.type, roundId, result: { id: `result:${roundId}`, game: result.game, score: result.score, won: result.won, dailyKey: result.dailyKey }, mode: raw.mode, level, word: typeof raw.word === "string" ? raw.word.slice(0, 7) : undefined }
@@ -121,8 +121,8 @@ export function applyOperation(previous: AccountProgress, operation: ProgressOpe
   if (operation.type === "attempt") {
     const { target, correct } = operation.attempt
     const key = reviewKey(target), clock = account.reviewClocks[key]
-    const title = target.kind === "wordle" ? target.puzzle.word : target.passage.reference
-    activity({ kind: "answer", game: target.kind, correct, mode: operation.mode, title, topic: target.kind === "wordle" ? target.puzzle.category : target.passage.reference.replace(/\s+\d+:.*$/, "") })
+    const title = reviewTitle(target)
+    activity({ kind: "answer", game: target.kind, correct, mode: operation.mode, title, topic: reviewTopic(target) })
     // Un intento atrasado no revive un error resuelto más tarde en otro equipo.
     if (!clock || operation.at > clock.at || operation.at === clock.at && operation.id > clock.id) {
       const prior = account.totals.reviews.find(item => item.key === key)
@@ -153,7 +153,7 @@ export function parseAccount(value: unknown): AccountProgress {
     try { const round = parseSavedRound(value); account.rounds[round.id] = round } catch { /* Mantiene las demás partidas. */ }
   }
   account.closedRounds = Object.fromEntries(Object.entries(raw.closedRounds ?? {}).filter(([id, at]) => validId(id) && isTime(at)))
-  account.reviewClocks = Object.fromEntries(Object.entries(raw.reviewClocks ?? {}).filter(([key, clock]) => /^(wordle|complete|order):/.test(key) && key.length <= 150 && clock && isTime(clock.at) && validId(clock.id)))
+  account.reviewClocks = Object.fromEntries(Object.entries(raw.reviewClocks ?? {}).filter(([key, clock]) => /^(wordle|complete|order|identity|truefalse):/.test(key) && key.length <= 150 && clock && isTime(clock.at) && validId(clock.id)))
   account.recentOperations = Array.isArray(raw.recentOperations) ? raw.recentOperations.filter(validId).slice(-2000) : []
   account.activity = raw.activity.filter(item => item && validId(item.id) && isTime(item.at) && /^\d{4}-\d{2}-\d{2}$/.test(item.day) && isGame(item.game) && ["result", "answer", "review"].includes(item.kind) && ["free", "daily", "review"].includes(item.mode) && typeof item.correct === "boolean")
     .slice(-6000).map(item => ({ id: item.id, at: item.at, day: item.day, game: item.game, kind: item.kind, correct: item.correct, mode: item.mode, score: Number.isSafeInteger(item.score) ? Math.max(0, Math.min(100, item.score!)) : undefined, level: ["initial", "intermediate", "advanced"].includes(item.level ?? "") ? item.level : undefined, title: typeof item.title === "string" ? item.title.slice(0, 120) : undefined, topic: typeof item.topic === "string" ? item.topic.slice(0, 80) : undefined }))

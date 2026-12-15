@@ -1,15 +1,17 @@
-import type { PassageReference, WordPuzzle } from "./content"
+import { isQuizGame, type MemoryPair, type PassageReference, type QuizId, type WordPuzzle } from "./content"
 import { normalizeAnswer } from "./engine"
-import { parseCoordinates, parseWord, passageKey } from "./catalog"
+import { parseCoordinates, parsePair, parseWord, passageKey } from "./catalog"
 
-export type ReviewTarget = { kind: "wordle"; puzzle: WordPuzzle } | { kind: "complete" | "order"; passage: PassageReference; bibleId: number }
+export type ReviewTarget = { kind: "wordle"; puzzle: WordPuzzle } | { kind: "complete" | "order"; passage: PassageReference; bibleId: number } | { kind: QuizId; pair: MemoryPair }
 export type ReviewAttempt = { target: ReviewTarget; correct: boolean; id?: string }
 export type OnReviewAttempt = (attempt: ReviewAttempt) => void
 export interface ReviewItem { key: string; target: ReviewTarget; due: string; successes: number; misses: number; lastSuccess: string | null }
 export function reviewKey(target: ReviewTarget) {
-  return target.kind === "wordle" ? `wordle:${normalizeAnswer(target.puzzle.word)}` : `${target.kind}:${target.bibleId}:${passageKey(target.passage)}`
+  return target.kind === "wordle" ? `wordle:${normalizeAnswer(target.puzzle.word)}` : "pair" in target ? `${target.kind}:${target.pair.id}` : `${target.kind}:${target.bibleId}:${passageKey(target.passage)}`
 }
-export function reviewTitle(target: ReviewTarget) { return target.kind === "wordle" ? target.puzzle.word : target.passage.reference }
+export function reviewTitle(target: ReviewTarget) { return target.kind === "wordle" ? target.puzzle.word : "pair" in target ? target.pair.left : target.passage.reference }
+export function reviewPrompt(target: ReviewTarget) { return target.kind === "wordle" ? target.puzzle.clue : "pair" in target ? target.pair.right : target.passage.reference }
+export function reviewTopic(target: ReviewTarget) { return target.kind === "wordle" ? target.puzzle.category : ("pair" in target ? target.pair.reference : target.passage.reference).replace(/\s+\d+:.*$/, "") }
 function addDays(day: string, count: number) { const date = new Date(`${day}T12:00:00Z`); date.setUTCDate(date.getUTCDate() + count); return date.toISOString().slice(0, 10) }
 export function updateReview(items: readonly ReviewItem[], { target, correct }: ReviewAttempt, today: string): ReviewItem[] {
   const key = reviewKey(target)
@@ -33,6 +35,7 @@ export function parseReview(value: unknown): ReviewItem[] {
       const raw = row.target
       let target: ReviewTarget
       if (raw.kind === "wordle") target = { kind: "wordle", puzzle: parseWord(raw.puzzle) }
+      else if (isQuizGame(raw.kind)) target = { kind: raw.kind, pair: parsePair(raw.pair) }
       else {
         if (!["complete", "order"].includes(raw.kind) || !Number.isSafeInteger(raw.bibleId) || raw.bibleId <= 0 || typeof raw.passage.reference !== "string") continue
         target = { kind: raw.kind, bibleId: raw.bibleId, passage: { ...parseCoordinates(raw.passage), reference: raw.passage.reference.slice(0, 120) } }

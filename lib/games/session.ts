@@ -1,14 +1,15 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState } from "react"
-import type { GameId } from "./content"
+import { isQuizGame, type GameId } from "./content"
 import { DEFAULT_CONTENT, gameDay, parseCoordinates, parseGameContent, parsePair, parseWord, seededRandom, type ContentEnvelope } from "./catalog"
-import { shuffle } from "./engine"
+import { normalizeAnswer, shuffle } from "./engine"
 import type { GameResult } from "./progress"
 import type { ReviewAttempt, ReviewTarget } from "./review"
 import type { RoundSettings } from "./round"
 import type { RoundCheckpoint, SavedRound } from "./saved-round"
 import { ROUND_LIFETIME_MS } from "./saved-round"
+import { parseChoiceCount, type ChoiceCount } from "./quiz"
 import { operationId, useProgressPersistence, type GameStorage, type SyncGames } from "./persistence"
 import { automaticLevel, chooseFilteredWord, defaultFilters, filterKey, filterWords, parseFilters, weeklySummary, type LevelChoice, type WordFilters } from "./training"
 export type { GameStorage } from "./persistence"
@@ -33,6 +34,7 @@ export function useGamesSession({ storage, storageKey, legacyKey, userId, loadCo
   const activeRef = useRef(active)
   const [filters, setFilters] = useState(defaultFilters)
   const [levelChoice, setLevelChoice] = useState<LevelChoice>("auto")
+  const [choiceCount, setChoiceCount] = useState<ChoiceCount>(4)
   const requestId = useRef(0)
   const mounted = useRef(false)
   const clockOffset = useRef(0)
@@ -62,15 +64,15 @@ export function useGamesSession({ storage, storageKey, legacyKey, userId, loadCo
     }).catch(() => {}).finally(() => { if (alive) void refresh() })
     void storage.get(`${storageKey}-options`).then(raw => {
       if (!alive || !raw) return
-      try { const options = JSON.parse(raw); setFilters(parseFilters(options.filters)); if (["auto", "initial", "intermediate", "advanced"].includes(options.level)) setLevelChoice(options.level) } catch { /* Conserva opciones iniciales. */ }
+      try { const options = JSON.parse(raw); setFilters(parseFilters(options.filters)); setChoiceCount(parseChoiceCount(options.choiceCount)); if (["auto", "initial", "intermediate", "advanced"].includes(options.level)) setLevelChoice(options.level) } catch { /* Conserva opciones iniciales. */ }
     }).catch(() => {})
     const timer = setInterval(() => setToday(gameDay(Date.now() + clockOffset.current)), 30000)
     return () => { alive = false; mounted.current = false; clearInterval(timer) }
   }, [storage, storageKey, refresh])
   useEffect(() => { if (persistence.ready && envelope && envelope.daily.date !== today) void refresh() }, [today, persistence.ready, refresh, envelope?.daily.date])
-  const changeOptions = (nextFilters: WordFilters, nextLevel: LevelChoice) => {
-    setFilters(nextFilters); setLevelChoice(nextLevel)
-    void storage.set(`${storageKey}-options`, JSON.stringify({ filters: nextFilters, level: nextLevel })).catch(() => {})
+  const changeOptions = (nextFilters: WordFilters, nextLevel: LevelChoice, nextChoices = choiceCount) => {
+    setFilters(nextFilters); setLevelChoice(nextLevel); setChoiceCount(nextChoices)
+    void storage.set(`${storageKey}-options`, JSON.stringify({ filters: nextFilters, level: nextLevel, choiceCount: nextChoices })).catch(() => {})
   }
   const levelFor = (game: GameId) => levelChoice === "auto" ? automaticLevel(persistence.account.activity, game) : levelChoice
   const start = (game: GameId, mode: RoundSettings["mode"] = "free", review?: ReviewTarget) => {
@@ -78,14 +80,19 @@ export function useGamesSession({ storage, storageKey, legacyKey, userId, loadCo
     const now = persistence.now(), date = gameDay(Date.now() + clockOffset.current)
     if (mode === "daily" && envelope?.daily.date !== date) { setContentError("Conéctate y actualiza el reto de hoy para comenzar."); void refresh(); return }
     const id = operationId()
-    const settings: RoundSettings = { mode, seed: mode === "daily" ? `daily:${date}` : id, review }
+    const settings: RoundSettings = { mode, seed: mode === "daily" ? `daily:${date}` : id, review, choiceCount: mode === "daily" ? 4 : choiceCount }
     let wordUse: { filters: WordFilters; count: number; pool: string[] } | undefined
     if (mode === "daily") {
       settings.dailyDate = date
       if (game === "wordle") settings.word = envelope!.daily.word
-      if (game === "memory") settings.pairs = envelope!.daily.pairs
+      if (game === "memory" || isQuizGame(game)) settings.pairs = envelope!.daily.pairs
     } else {
       if (game === "memory") settings.pairs = shuffle(catalog.pairs, seededRandom(`${id}:pool`)).slice(0, 8)
+      if (isQuizGame(game)) {
+        const focus = review && "pair" in review ? review.pair : undefined
+        const pool = focus ? [focus, ...catalog.pairs.filter(pair => pair.id !== focus.id && normalizeAnswer(pair.left) !== normalizeAnswer(focus.left) && normalizeAnswer(pair.right) !== normalizeAnswer(focus.right))] : catalog.pairs
+        settings.pairs = focus ? [focus, ...shuffle(pool.slice(1), seededRandom(`${id}:pool`)).slice(0, 11)] : shuffle(pool, seededRandom(`${id}:pool`)).slice(0, 12)
+      }
       if (review?.kind === "wordle") settings.word = review.puzzle
       else if (game === "wordle") {
         try {
@@ -129,7 +136,8 @@ export function useGamesSession({ storage, storageKey, legacyKey, userId, loadCo
     progress: persistence.account.totals, ready: persistence.ready, storageError: persistence.storageError,
     sync: persistence.sync, syncing: persistence.syncing, syncError: persistence.syncError, lastSync: persistence.lastSync, pending: persistence.pending,
     contentError, refreshing, refresh, active, start, restart, onComplete, onAttempt, onCheckpoint, today, catalog,
-    filters, availableWords: availableWords.length, levelChoice, levelFor,
+    filters, availableWords: availableWords.length, levelChoice, levelFor, choiceCount,
+    changeChoiceCount(next: ChoiceCount) { changeOptions(filters, levelChoice, parseChoiceCount(next)) },
     changeFilters(next: WordFilters) { changeOptions(next, levelChoice) },
     changeLevel(next: LevelChoice) { changeOptions(filters, next) },
     back() { activate(null) }, discard,

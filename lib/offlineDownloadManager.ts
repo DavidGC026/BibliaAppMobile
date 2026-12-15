@@ -1,11 +1,15 @@
+import { AppState, type NativeEventSubscription } from 'react-native';
 import {
   downloadBible,
+  type DownloadProgress,
+} from '@/lib/offline/bibleStore';
+import {
   downloadCrossReferences,
   downloadDictionary,
-  type DownloadProgress,
   type StudyDownloadProgress,
-} from '@/lib/repo';
+} from '@/lib/offline/studyStore';
 import { getMeta, setMeta } from '@/lib/db';
+import { backgroundDownloads } from '@/lib/offline/backgroundDownloads';
 import type { BibleVersion } from '@/lib/types';
 import { downloadStudyBook, studyBookTargetId, type StudyBookDownload } from '@/lib/offline/chapterStudyDownload';
 import { STUDY_LABELS, type ChapterStudyKind } from '@/lib/study';
@@ -33,7 +37,12 @@ let tasks: OfflineDownloadTask[] = [];
 let listeners = new Set<Listener>();
 let hydrated = false;
 let hydrating: Promise<void> | null = null;
-let running = false;
+let queueRun: Promise<void> | null = null;
+let startingService = false;
+let appStateSubscription: NativeEventSubscription | null = null;
+let queueWrite: Promise<void> = Promise.resolve();
+
+class DownloadInterruptedError extends Error {}
 
 function now() {
   return new Date().toISOString();
@@ -46,15 +55,15 @@ function notify() {
 
 async function persistQueue() {
   const persistent = tasks.filter((task) => task.status === 'queued' || task.status === 'running' || task.status === 'error');
-  await setMeta(
-    QUEUE_META_KEY,
-    JSON.stringify(
-      persistent.map((task) => ({
-        ...task,
-        status: task.status === 'running' ? 'queued' : task.status,
-      })),
-    ),
+  const snapshot = JSON.stringify(
+    persistent.map((task) => ({
+      ...task,
+      status: task.status === 'running' ? 'queued' : task.status,
+    })),
   );
+  const write = queueWrite.catch(() => {}).then(() => setMeta(QUEUE_META_KEY, snapshot));
+  queueWrite = write;
+  await write;
 }
 
 function upsertTask(next: OfflineDownloadTask) {
@@ -99,7 +108,7 @@ export function subscribeOfflineDownloads(listener: Listener) {
   };
 }
 
-export async function hydrateOfflineDownloads() {
+async function restoreQueue() {
   if (hydrated) return;
   if (hydrating) return hydrating;
   hydrating = (async () => {
@@ -117,12 +126,53 @@ export async function hydrateOfflineDownloads() {
       }
       hydrated = true;
       notify();
-      runQueue().catch(() => {});
     } finally {
       hydrating = null;
     }
   })();
   return hydrating;
+}
+
+export async function hydrateOfflineDownloads() {
+  await restoreQueue();
+  if (!appStateSubscription) {
+    appStateSubscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') requestQueueRun().catch(reportQueueError);
+    });
+  }
+  await requestQueueRun();
+}
+
+function reportQueueError(error: unknown) {
+  console.error('No se pudo continuar la cola de descargas:', error);
+}
+
+async function requestQueueRun() {
+  if (queueRun || startingService || !tasks.some((task) => task.status === 'queued')) return;
+  if (backgroundDownloads) {
+    // Android 12+ exige comenzar el servicio mientras la app está visible.
+    // Una cola restaurada en segundo plano espera a la siguiente apertura.
+    if (AppState.currentState !== 'active') return;
+    startingService = true;
+    try {
+      backgroundDownloads.start();
+    } catch (error) {
+      startingService = false;
+      throw error;
+    }
+  } else {
+    runQueue().catch(reportQueueError);
+  }
+}
+
+/** El servicio conserva Headless JS activo hasta que esta promesa termine. */
+export async function runOfflineDownloadsInBackground() {
+  await restoreQueue();
+  startingService = false;
+  do {
+    await runQueue();
+    // También recoge tareas encoladas durante la última escritura de estado.
+  } while (backgroundDownloads?.isRunning() && tasks.some((task) => task.status === 'queued'));
 }
 
 export async function enqueueBibleDownload(bible: BibleVersion) {
@@ -142,7 +192,8 @@ export async function enqueueBibleDownload(bible: BibleVersion) {
     updatedAt: now(),
   };
   upsertTask(task);
-  runQueue().catch(() => {});
+  await persistQueue();
+  await requestQueueRun();
   return task;
 }
 
@@ -160,7 +211,8 @@ export async function enqueueStudyDownload(kind: 'dictionary' | 'references') {
     updatedAt: now(),
   };
   upsertTask(task);
-  runQueue().catch(() => {});
+  await persistQueue();
+  await requestQueueRun();
   return task;
 }
 
@@ -177,7 +229,7 @@ export async function enqueueChapterStudyDownload(kind: ChapterStudyKind, book: 
   };
   upsertTask(task);
   await persistQueue();
-  runQueue().catch(() => {});
+  await requestQueueRun();
   return task;
 }
 
@@ -192,29 +244,49 @@ export async function forgetStudyBookTask(kind: ChapterStudyKind, bibleId: numbe
   await persistQueue();
 }
 
-async function runQueue() {
-  if (running) return;
-  running = true;
+function runQueue(): Promise<void> {
+  if (queueRun) return queueRun;
+  // Asignar antes de comenzar también evita duplicados al encolar desde un listener.
+  queueRun = Promise.resolve().then(async () => {
+    do {
+      await drainQueue();
+      // Puede llegar una tarea mientras se persiste el último estado.
+    } while ((!backgroundDownloads || backgroundDownloads.isRunning()) && tasks.some((task) => task.status === 'queued'));
+  }).finally(() => { queueRun = null; });
+  return queueRun;
+}
+
+async function drainQueue() {
   try {
     let next = tasks.find((task) => task.status === 'queued');
     while (next) {
-      await runTask(next);
+      const interrupted = await runTask(next);
+      if (interrupted) break;
       next = tasks.find((task) => task.status === 'queued');
     }
   } finally {
-    running = false;
+    await persistQueue();
   }
 }
 
 async function runTask(task: OfflineDownloadTask) {
   upsertTask({ ...task, status: 'running', error: undefined, updatedAt: now() });
+  const ensureServiceRunning = () => {
+    if (backgroundDownloads && !backgroundDownloads.isRunning()) {
+      throw new DownloadInterruptedError('La descarga continuará al volver a abrir la app.');
+    }
+  };
   const onProgress = (progress: DownloadProgress | StudyDownloadProgress) => {
+    ensureServiceRunning();
     const current = tasks.find((item) => item.id === task.id);
     if (!current) return;
     upsertTask({ ...current, progress, updatedAt: now() });
+    backgroundDownloads?.update(task.label, progress.phase, progress.current, progress.total);
   };
 
   try {
+    ensureServiceRunning();
+    backgroundDownloads?.update(task.label, '', 0, 0);
     if (task.kind === 'bible') {
       await downloadBible(Number(task.targetId), onProgress);
     } else if (task.kind === 'dictionary') {
@@ -226,13 +298,18 @@ async function runTask(task: OfflineDownloadTask) {
     } else {
       throw new Error('La descarga guardada no contiene un libro válido.');
     }
+    ensureServiceRunning();
     upsertTask({ ...task, status: 'done', progress: undefined, error: undefined, updatedAt: now() });
   } catch (err) {
+    const interrupted = err instanceof DownloadInterruptedError;
+    const current = tasks.find((item) => item.id === task.id) ?? task;
     upsertTask({
-      ...task,
-      status: 'error',
+      ...current,
+      status: interrupted ? 'queued' : 'error',
       error: err instanceof Error ? err.message : 'No se pudo descargar',
       updatedAt: now(),
     });
+    return interrupted;
   }
+  return false;
 }

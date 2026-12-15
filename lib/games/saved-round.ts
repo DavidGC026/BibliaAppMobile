@@ -1,7 +1,8 @@
-import { GAME_CATALOG, type GameId } from "./content"
+import { GAME_CATALOG, isQuizGame, type GameId } from "./content"
 import { parseCoordinates, parsePair, parseWord, type Coordinates } from "./catalog"
 import { parseReview } from "./review"
 import type { RoundSettings } from "./round"
+import { parseChoiceCount } from "./quiz"
 
 export interface RoundCheckpoint {
   started?: boolean; bibleId?: number; difficulty?: "options" | "write"; pairCount?: number
@@ -47,6 +48,7 @@ export function parseSavedRound(value: unknown): SavedRound {
   const original = raw.settings
   if (!original || !["free", "daily", "review"].includes(original.mode) || typeof original.seed !== "string" || original.seed.length > 200) throw new Error("Las opciones de la partida no son válidas.")
   const settings: RoundSettings = { mode: original.mode, seed: original.seed }
+  if (original.choiceCount !== undefined) settings.choiceCount = parseChoiceCount(original.choiceCount)
   if (original.dailyDate && /^\d{4}-\d{2}-\d{2}$/.test(original.dailyDate)) settings.dailyDate = original.dailyDate
   if (original.word) settings.word = parseWord(original.word)
   if (original.pairs) {
@@ -65,5 +67,6 @@ export function parseSavedRound(value: unknown): SavedRound {
     settings.review = review.target
   }
   if (settings.mode === "daily" && !settings.dailyDate || settings.mode === "review" && !settings.review || raw.game === "wordle" && !settings.word) throw new Error("Falta contenido de la partida guardada.")
+  if (isQuizGame(raw.game) && (!settings.pairs || settings.pairs.length < 6)) throw new Error("Faltan personajes de la partida guardada.")
   return { id: raw.id, game: raw.game, settings, checkpoint: parseCheckpoint(raw.checkpoint), createdAt: raw.createdAt, updatedAt: raw.updatedAt }
 }

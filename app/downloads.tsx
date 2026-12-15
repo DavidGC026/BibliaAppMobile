@@ -13,6 +13,7 @@ import { Card } from '@/components/ui/Card';
 import { OfflineBanner } from '@/components/OfflineBanner';
 import { OfflineStatusBadge } from '@/components/OfflineStatusBadge';
 import { ChapterStudyDownloads } from '@/components/study/ChapterStudyDownloads';
+import { downloadBackgroundHint } from '@/lib/offline/backgroundDownloads';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { useContentPadding } from '@/hooks/useContentPadding';
 import * as api from '@/lib/api';
@@ -203,7 +204,7 @@ export default function DownloadsScreen() {
       <OfflineBanner />
       <Text style={[typography.h1, { color: colors.text }]}>Descargas</Text>
       <Text style={{ color: colors.textMuted, fontSize: 14, lineHeight: 20, marginBottom: 8 }}>
-        Prepara tu Biblia, diccionario y referencias para estudiar sin conexión. Las descargas continúan aunque salgas de esta pantalla mientras la app siga abierta.
+        Prepara tu Biblia, diccionario y referencias para estudiar sin conexión. {downloadBackgroundHint}
       </Text>
 
       <Card style={[styles.heroCard, { backgroundColor: colors.primarySoft, borderColor: colors.primaryBorder }]}>

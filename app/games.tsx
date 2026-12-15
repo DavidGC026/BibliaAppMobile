@@ -6,11 +6,13 @@ import { useAppTheme } from '@/hooks/useAppTheme';
 import { useContentPadding } from '@/hooks/useContentPadding';
 import { getMeta, setMeta } from '@/lib/db';
 import { loadGameContent, synchronizeGameProgress } from '@/lib/api';
-import { GAME_CATALOG } from '@/lib/games/content';
+import { GAME_CATALOG, isQuizGame } from '@/lib/games/content';
+import { reviewPrompt } from '@/lib/games/review';
 import { useGamesSession, type GameStorage } from '@/lib/games/session';
 import { CompleteVerse } from '@/components/games/CompleteVerse';
 import { MemoryGame } from '@/components/games/MemoryGame';
 import { WordGame } from '@/components/games/WordGame';
+import { QuizGame } from '@/components/games/QuizGame';
 import { ContentEditor } from '@/components/games/ContentEditor';
 import { FreeOptions, SavedRounds, ProgressSync, WeeklyProgress } from '@/components/games/TrainingPanels';
 import { LEVEL_LABELS } from '@/lib/games/training';
@@ -59,6 +61,7 @@ function GamesHub({ userId, isAdmin }: { userId?: number; isAdmin: boolean }) {
         {(active.game === 'complete' || active.game === 'order') && <CompleteVerse {...roundProps} order={active.game === 'order'} />}
         {active.game === 'memory' && <MemoryGame {...roundProps} />}
         {active.game === 'wordle' && <WordGame {...roundProps} />}
+        {isQuizGame(active.game) && <QuizGame {...roundProps} kind={active.game} />}
       </View>
     </> : <>
       <View style={styles.column}><GameText heading>Aprender jugando</GameText><GameText muted>Practica a tu ritmo, descubre el reto de hoy o vuelve a un pasaje que quieras recordar.</GameText></View>
@@ -75,8 +78,8 @@ function GamesHub({ userId, isAdmin }: { userId?: number; isAdmin: boolean }) {
           <GameButton label={`${result ? 'Repetir' : 'Jugar'} · ${entry.title}`} disabled={!session.ready || (view === 'daily' && !session.dailyAvailable) || (view === 'free' && entry.id === 'wordle' && !session.availableWords)} onPress={() => session.start(entry.id, view === 'daily' ? 'daily' : 'free')} />
         </GameCard>;
       }) : <View style={styles.column}>
-        <GameText heading>{session.reviews.length ? `${due} para hoy · ${session.reviews.length} pendientes` : 'Tu lista de repaso está vacía'}</GameText><GameText muted>Aquí aparecerán los Wordle que no resuelvas y los versículos que falles. Después de acertar, volverás a practicarlos en 1, 3 y 7 días.</GameText>
-        {session.reviews.map(item => <GameCard key={item.key}><GameText>{item.target.kind === 'wordle' ? item.target.puzzle.clue : item.target.passage.reference}</GameText><GameText muted>{GAME_CATALOG.find(game => game.id === item.target.kind)?.title} · {item.due <= session.today ? 'Para hoy' : `Próximo repaso: ${item.due}`} · {item.successes}/4 repasos correctos</GameText><GameButton label="Practicar" disabled={!session.ready} onPress={() => session.start(item.target.kind, 'review', item.target)} /></GameCard>)}
+        <GameText heading>{session.reviews.length ? `${due} para hoy · ${session.reviews.length} pendientes` : 'Tu lista de repaso está vacía'}</GameText><GameText muted>Aquí aparecerán las palabras, los versículos y las historias que quieras reforzar después de un error. Después de acertar, volverás a practicarlos en 1, 3 y 7 días.</GameText>
+        {session.reviews.map(item => <GameCard key={item.key}><GameText>{reviewPrompt(item.target)}</GameText><GameText muted>{GAME_CATALOG.find(game => game.id === item.target.kind)?.title} · {item.due <= session.today ? 'Para hoy' : `Próximo repaso: ${item.due}`} · {item.successes}/4 repasos correctos</GameText><GameButton label="Practicar" disabled={!session.ready} onPress={() => session.start(item.target.kind, 'review', item.target)} /></GameCard>)}
       </View>}
       <GameButton secondary label={session.refreshing ? 'Actualizando…' : 'Actualizar contenido'} disabled={session.refreshing} onPress={() => void session.refresh()} />
       {isAdmin && <GameButton secondary label="Administrar contenido" onPress={() => setView('editor')} />}

@@ -33,7 +33,7 @@ globalThis.Node = dom.window.Node
 globalThis.Element = dom.window.Element
 globalThis.HTMLElement = dom.window.HTMLElement
 globalThis.DocumentFragment = dom.window.DocumentFragment
-globalThis.navigator = dom.window.navigator
+Object.defineProperty(globalThis, 'navigator', { configurable: true, value: dom.window.navigator })
 
 const jiti = require('jiti')(__filename, {
   interopDefault: true,

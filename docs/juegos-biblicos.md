@@ -1,8 +1,8 @@
 # Cómo usar y ampliar los juegos bíblicos
 
-Los juegos se abren en web desde **Juegos** (`/?section=games`) y en móvil desde
-**Inicio → Acciones rápidas** o **Perfil → Juegos bíblicos**. Están disponibles
-para visitantes y personas con cuenta.
+Los juegos se abren en web desde **Juegos** (`/?section=games`), en escritorio
+desde **Juegos bíblicos** y en móvil desde **Inicio → Acciones rápidas** o
+**Perfil → Juegos bíblicos**. Web y móvil permiten jugar también como visitante.
 
 La [bitácora de cambios](juegos-cambios.md) explica las decisiones de esta ampliación
 y registra sus pruebas y entrega.
@@ -11,7 +11,7 @@ y registra sus pruebas y entrega.
 
 ### Jugar libre
 
-- **Completa el versículo:** cinco preguntas con cuatro opciones o respuesta escrita.
+- **Completa el versículo:** cinco preguntas con cuatro o seis opciones o respuesta escrita.
 - **Memoria bíblica:** tableros de 4, 6 u 8 pares. Las tarjetas incorrectas se cierran
   después de 1,5 segundos; los aciertos permanecen visibles.
 - **Wordle bíblico:** seis intentos y letras reveladas a cambio de 15 puntos.
@@ -22,8 +22,15 @@ y registra sus pruebas y entrega.
   Las fichas con el mismo texto son intercambiables. Mostrar la respuesta registra
   ese pasaje como un error para repasar.
 
+- **¿Quién soy?:** cinco historias para identificar al personaje entre cuatro o seis
+  respuestas. Después de contestar se muestra la referencia para leer el pasaje.
+- **Verdadero o falso:** cinco asociaciones de personaje e historia, con afirmaciones
+  verdaderas y falsas. La corrección siempre muestra el personaje correcto y su referencia.
+
 En **Personalizar práctica** puedes elegir los filtros de Wordle y la dificultad
-de completar y ordenar. Las preferencias se conservan en cada dispositivo.
+de completar y ordenar, además de cuatro o seis alternativas para completar y
+¿Quién soy?. El número elegido se guarda con cada partida; cambiarlo no altera
+una partida que ya empezó. Las preferencias se conservan en cada dispositivo.
 
 Wordle incluye 50 palabras iniciales. Se registra una palabra cuando empieza la
 partida libre, aunque se abandone. Al iniciar otro ciclo se evita repetir
@@ -34,7 +41,10 @@ entran en el ciclo actual. Los retos diarios y repasos no consumen ese ciclo.
 
 Cada fecha tiene un Wordle, seis parejas de memoria y cinco referencias bíblicas;
 completar usa cinco pasajes y ordenar selecciona hasta tres pasajes adecuados.
-La fecha cambia a medianoche de **Ciudad de México**. Web y móvil reciben la misma
+¿Quién soy? y Verdadero o falso generan cinco preguntas a partir de las seis
+parejas de ese día. Los retos usan cuatro alternativas en completar y ¿Quién soy?,
+sin depender de la preferencia de práctica libre.
+La fecha cambia a medianoche de **Ciudad de México**. Las tres versiones reciben la misma
 selección y utilizan las mismas reglas para distribuir las fichas y las opciones.
 Las referencias coinciden entre traducciones; el texto respeta la versión elegida.
 
@@ -43,14 +53,14 @@ administrador publica contenido después, el reto ya creado no cambia.
 
 El primer resultado de cada juego y fecha suma puntos. Se puede repetir para
 practicar sin volver a sumar puntos diarios. Con una cuenta se conserva el primer
-resultado recibido por el servidor entre web y móvil. Sin conexión, el total local
+resultado recibido por el servidor entre web, Android y escritorio. Sin conexión, el total local
 puede ajustarse al sincronizar si ya había un resultado para ese día. Los visitantes
 conservan sus resultados en el dispositivo. No hay una clasificación competitiva.
 
 ### Repasar mis errores
 
 La lista recoge los Wordle que no se resuelven y los errores de completar u ordenar
-versículos. Un error queda disponible para practicar hoy. Tras acertar se programa
+versículos y las historias falladas en ¿Quién soy? y Verdadero o falso. Un error queda disponible para practicar hoy. Tras acertar se programa
 el próximo repaso para 1, 3 y 7 días después; el cuarto acierto retira la entrada.
 Repetir aciertos el mismo día no adelanta la secuencia. Un nuevo error la reinicia.
 
@@ -149,7 +159,11 @@ Por ejemplo, **Gedeón** y **Venció a Madián con trescientos hombres**, con re
 **Jueces 7:7**. No se admiten personajes, historias o identificadores duplicados.
 El identificador se genera automáticamente al crear la pareja y se conserva al editarla.
 
-Agregar parejas aumenta la variedad, sin cambiar el tamaño de los tableros.
+Agregar parejas aumenta la variedad de Memoria, ¿Quién soy? y Verdadero o falso.
+Cada historia debe identificar solo a su personaje, también frente a las demás
+entradas: evita descripciones genéricas que puedan corresponder a varios.
+Las partidas iniciadas guardan su selección y conservan las preguntas aunque
+después se edite el catálogo.
 
 ### Pasajes para completar y ordenar
 
@@ -157,8 +171,10 @@ Elige solo el libro, capítulo y versículo; no pegues el texto de una traducci�
 Por ejemplo, **Salmos 34:8**. La app lo obtiene de la Biblia autorizada que elija
 la persona al jugar. Un pasaje que no exista en esa traducción no participa.
 
-Las cuatro opciones para completar un versículo se generan automáticamente con
-el vocabulario de los pasajes cargados: una respuesta correcta y tres alternativas.
+Las cuatro o seis opciones para completar un versículo se generan automáticamente
+con el vocabulario de los pasajes cargados: una respuesta correcta y alternativas
+distintas, incluso al ignorar tildes y mayúsculas. Si el vocabulario no alcanza
+para seis, se muestran las disponibles (como mínimo cuatro), sin inventar palabras.
 No necesitas mantener una lista de respuestas incorrectas. Ordenar usa pasajes de
 3 a 40 palabras para que el tablero resulte manejable en el teléfono. Incluye
 pasajes de distinta longitud: los niveles los agrupan automáticamente. Al ampliar
@@ -171,7 +187,7 @@ de revisión y el administrador que hizo la última publicación. Guarda la sele
 diaria en `bible_game_daily`. Las tablas se crean e inicializan automáticamente al
 acceder a la API. No se sobrescribe un catálogo existente al desplegar código.
 
-Memoria y Wordle funcionan con el catálogo guardado o el incluido en la app.
+Memoria, Wordle, ¿Quién soy? y Verdadero o falso funcionan con el catálogo guardado o el incluido en la app.
 Completar y ordenar necesitan conexión para consultar el texto bíblico. El reto
 actual puede usar una selección previamente guardada; un reto de otra fecha
 requiere actualizar el contenido. Un fallo de conexión no borra el catálogo guardado.
@@ -206,8 +222,9 @@ La fuente de las reglas compartidas está en el repositorio web, en `lib/games/`
 
 | Archivo | Responsabilidad |
 | --- | --- |
-| `content.ts` | Catálogo inicial: 50 palabras, 20 parejas y 30 referencias; títulos de los cuatro juegos. |
+| `content.ts` | Catálogo inicial: 50 palabras, 20 parejas y 30 referencias; títulos de los seis juegos. |
 | `catalog.ts` | Validación, selección sin repeticiones, fecha de Ciudad de México y semillas. |
+| `quiz.ts` | Preguntas de personajes y verdadero/falso, opciones de 4/6 y selección reproducible. |
 | `engine.ts` | Generación de preguntas, corrección de letras, memoria, orden y puntuaciones. |
 | `hooks.ts` | Estado de las partidas, registro de errores y cierre automático de tarjetas. |
 | `session.ts` | Catálogo, opciones, ciclos y coordinación de partidas y resúmenes. |
@@ -223,6 +240,10 @@ La fuente de las reglas compartidas está en el repositorio web, en `lib/games/`
 
 `lib/game-content-store.ts`, `lib/game-progress-store.ts` y `app/api/games/` implementan la persistencia y las
 consultas del servidor. `app/api/admin/games/content/route.ts` protege la edición.
+
+Escritorio importa las reglas de `lib/games/` directamente y adapta las pantallas
+web con `desktop/scripts/sync_shared.cjs --games-only`. Este modo evita tocar las
+adaptaciones de descargas y estudio ajenas a los juegos.
 
 Las pantallas web están en `components/games/`; las nativas, en
 `mobile/components/games/`. La entrada móvil es `mobile/app/games.tsx`.
@@ -247,7 +268,7 @@ publica con el editor. Una edición del archivo no reemplaza los datos publicado
 | Intervalos de repaso | `updateReview` en `review.ts`. | Cambio de fecha, repetición en el mismo día y migración si cambia el formato. |
 
 Un juego nuevo requiere agregar su `GameId`, registrar sus puntuaciones, crear las
-dos pantallas y conectarlas a las entradas web y móvil. Los cambios de historial
+pantallas web y móvil, sincronizar su adaptación de escritorio y conectarlas a las entradas web y móvil. Los cambios de historial
 deben conservar los datos anteriores o migrarlos explícitamente.
 
 ## Sincronizar, probar y publicar
@@ -259,6 +280,8 @@ npm run check:games
 npm --prefix mobile run sync:games
 node mobile/scripts/sync_games.cjs --check
 npm --prefix mobile run check:games
+node desktop/scripts/sync_shared.cjs --games-only
+npm --prefix desktop run check:games
 ```
 
 La sincronización copia reglas, contenido, hooks, pruebas y documentación. Edita

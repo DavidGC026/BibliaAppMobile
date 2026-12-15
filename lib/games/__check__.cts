@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { COMPLETION_PASSAGES, MEMORY_PAIRS, WORD_PUZZLES } from "./content"
 import { createMemoryGame, createVerseQuestions, flipMemoryCard, gradeGuess, keyboardGrades, memoryScore, normalizeAnswer, shuffle, wordScore, type GameVerse } from "./engine"
 import { emptyProgress, parseProgress, recordResult } from "./progress"
+import { createQuizQuestions, parseChoiceCount } from "./quiz"
 
 assert.equal(normalizeAnswer("  Moise\u0301s "), "MOISES")
 assert.equal(normalizeAnswer("señor pingüino"), "SEÑOR PINGUINO")
@@ -37,6 +38,18 @@ for (let iteration = 0; iteration < 50; iteration++) {
 }
 assert.deepEqual(createVerseQuestions([]), [])
 assert.deepEqual(createVerseQuestions([{ ...verses[0], text: "a y de" }]), [])
+
+const richVerses = verses.map(verse => ({ ...verse, text: "Camino, esperanza, alegría, refugio, fortaleza, descanso, confianza y consuelo." }))
+for (const count of [4, 6] as const) {
+  for (const question of createVerseQuestions(richVerses, 5, Math.random, undefined, count)) {
+    assert.equal(question.options.length, count)
+    assert.equal(new Set(question.options.map(normalizeAnswer)).size, count)
+    assert.equal(question.options.filter(option => normalizeAnswer(option) === normalizeAnswer(question.answer)).length, 1)
+  }
+}
+assert.equal(createVerseQuestions(verses, 1, Math.random, undefined, 6)[0].options.length, 4, 'Un banco pequeño no inventa ni duplica alternativas')
+assert.equal(parseChoiceCount(6), 6)
+assert.equal(parseChoiceCount(100), 4)
 
 let memory = createMemoryGame(6)
 assert.equal(memory.cards.length, 12)
@@ -282,3 +295,59 @@ const queued = Array.from({ length: 240 }, (_, index) => finish(`queued-${index}
 assert.equal(journaling.synchronizationBatch(queued).length, 100)
 const largeImport: Operation = { id: 'large-history', at: trainingTime, type: 'import', progress: { ...emptyProgress(), recentIds: Array.from({ length: 3000 }, (_, index) => `${index}:${'a'.repeat(130)}`) } }
 assert.equal(journaling.synchronizationBatch([largeImport, largeImport]).length, 1, 'Las colas grandes se envían sin superar el límite del servidor')
+
+// Personajes: selección estable, opciones únicas, recuperación y progreso real.
+for (const kind of ['identity', 'truefalse'] as const) {
+  for (let seed = 0; seed < 40; seed++) {
+    for (const count of [4, 6] as const) {
+      const questions = createQuizQuestions(MEMORY_PAIRS, kind, seededRandom(`quiz-${seed}`), count)
+      assert.equal(questions.length, 5)
+      assert.equal(new Set(questions.map(question => question.pair.id)).size, 5)
+      assert.deepEqual(questions, createQuizQuestions([...MEMORY_PAIRS].reverse(), kind, seededRandom(`quiz-${seed}`), count))
+      for (const question of questions) {
+        assert.equal(question.options.length, kind === 'identity' ? count : 2)
+        assert.equal(new Set(question.options.map(normalizeAnswer)).size, question.options.length)
+        assert.equal(question.options.filter(option => option === question.answer).length, 1)
+        if (kind === 'truefalse') assert.equal(question.answer === 'Verdadero', question.character === question.pair.left)
+      }
+      if (kind === 'truefalse') assert.equal(new Set(questions.map(question => question.answer)).size, 2)
+    }
+  }
+  assert.deepEqual(createQuizQuestions([], kind), [])
+  const dailyQuestions = createQuizQuestions(daily.pairs, kind, seededRandom(`daily:${daily.date}:${kind}`))
+  assert.equal(dailyQuestions.length, 5)
+  const pair = MEMORY_PAIRS[0]
+  const reviewTarget = { kind, pair }
+  const quizReview = reviewTools.updateReview([], { target: reviewTarget, correct: false }, '2026-09-06')
+  assert.equal(quizReview.length, 1)
+  assert.deepEqual(reviewTools.parseReview(quizReview), quizReview)
+  const quizNext = reviewTools.updateReview(quizReview, { target: reviewTarget, correct: true }, '2026-09-06')
+  assert.equal(quizNext[0].due, '2026-09-07')
+  const questions = createQuizQuestions(MEMORY_PAIRS, kind, seededRandom(kind), 6)
+  const snapshot = saving.parseSavedRound({ id: `quiz-${kind}`, game: kind, createdAt: trainingTime, updatedAt: trainingTime, settings: { mode: 'free', seed: kind, pairs: MEMORY_PAIRS, choiceCount: 6 }, checkpoint: { index: 1, answers: [questions[0].answer] } })
+  assert.equal(snapshot.settings.choiceCount, 6)
+  assert.deepEqual(createQuizQuestions(snapshot.settings.pairs!, kind, seededRandom(snapshot.settings.seed), snapshot.settings.choiceCount), questions)
+  const focused = createQuizQuestions(snapshot.settings.pairs!, kind, seededRandom('review'), 6, pair)
+  assert.equal(focused.length, 1)
+  assert.equal(focused[0].pair.id, pair.id)
+  assert.throws(() => saving.parseSavedRound({ ...snapshot, settings: { ...snapshot.settings, pairs: undefined } }))
+  let account = apply(syncing.emptyAccount(), syncing.parseOperation({ id: `start:${kind}`, at: trainingTime, type: 'start', round: snapshot }))
+  account = apply(account, syncing.parseOperation({ id: `answer:${kind}`, at: trainingTime, type: 'attempt', roundId: snapshot.id, mode: 'free', attempt: { target: reviewTarget, correct: false } }))
+  assert.equal(account.totals.reviews.length, 1)
+  assert.equal(training.weeklySummary(account.activity, account.totals.reviews, '2026-09-06').answers, 1)
+  const dailyFinish = syncing.parseOperation({ id: `result:${kind}`, at: trainingTime, type: 'result', roundId: snapshot.id, mode: 'daily', result: { game: kind, score: 80, won: false, dailyKey: `2026-09-06:${kind}` } })
+  account = apply(account, dailyFinish)
+  account = apply(account, dailyFinish)
+  account = apply(account, syncing.parseOperation({ ...dailyFinish, id: `repeat:${kind}`, roundId: `repeat-${kind}` }))
+  assert.equal(account.totals.games[kind].played, 1)
+  assert.equal(account.totals.games[kind].points, 80)
+  assert.deepEqual(JSON.parse(JSON.stringify(syncing.parseAccount(account))), JSON.parse(JSON.stringify(account)))
+  assert.equal(account.rounds[snapshot.id], undefined)
+  assert.deepEqual(parseProgress(JSON.stringify(account.totals)), account.totals)
+}
+const oldFourGames = parseProgress(JSON.stringify({ version: 2, games: { memory: { played: 9, won: 8, best: 100, points: 750 } } }))
+assert.equal(oldFourGames.games.memory.points, 750)
+assert.equal(oldFourGames.games.identity.played, 0)
+assert.equal(oldFourGames.games.truefalse.played, 0)
+assert.equal(createQuizQuestions([...MEMORY_PAIRS, { ...MEMORY_PAIRS[0], id: 'duplicate', left: 'Noe' }], 'identity', seededRandom('duplicate'), 6)[0].options.length, 6)
+console.log('Nuevos juegos: 4/6 opciones, preguntas estables, repasos, guardados, migración y puntos diarios sin duplicados verificados.')

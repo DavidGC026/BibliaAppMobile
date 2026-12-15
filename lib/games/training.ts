@@ -1,7 +1,7 @@
 import { GAME_CATALOG, type GameId, type WordPuzzle } from "./content"
 import { WORD_CATEGORIES, gameDay } from "./catalog"
 import { normalizeAnswer, type GameVerse } from "./engine"
-import type { ReviewItem } from "./review"
+import { reviewTopic, type ReviewItem } from "./review"
 
 export type VerseLevel = "initial" | "intermediate" | "advanced"
 export type LevelChoice = "auto" | VerseLevel
@@ -66,7 +66,7 @@ export function weeklySummary(activity: readonly LearningActivity[], reviews: re
   const learned = [...new Set(week.filter(item => item.correct && item.title && (item.kind === "answer" || item.game === "wordle")).map(item => item.title!))].slice(-8).reverse()
   const topics = new Map<string, number>()
   reviews.forEach(item => {
-    const topic = item.target.kind === "wordle" ? item.target.puzzle.category : item.target.passage.reference.replace(/\s+\d+:\d+.*$/, "")
+    const topic = reviewTopic(item.target)
     topics.set(topic, (topics.get(topic) ?? 0) + 1)
   })
   return {

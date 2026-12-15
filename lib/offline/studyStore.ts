@@ -1,5 +1,6 @@
 import * as api from '@/lib/api';
-import { getAll, getFirst, getMeta, nowIso, run, setMeta } from '@/lib/db';
+import { getAll, getFirst, getMeta, nowIso, withWriteTransaction } from '@/lib/db';
+import { readPageCheckpoint, type PageCheckpoint } from '@/lib/offline/downloadCheckpoint';
 import {
   CHAPTER_CONNECTIONS_SQL,
   chapterConnectionsParams,
@@ -21,6 +22,8 @@ const REFS_CHUNK = 500; // 3 columnas → 1500 parámetros
 
 const dictMetaKey = (dict: string) => `dict_downloaded_${dict}`;
 const REFS_META_KEY = 'crossrefs_downloaded';
+const dictCheckpointKey = (dict: string) => `dict_download_page_v1:${dict}`;
+const REFS_CHECKPOINT_KEY = 'crossrefs_download_page_v1';
 
 export interface StudyDownloadInfo {
   downloadedAt: string;
@@ -50,17 +53,24 @@ export async function downloadDictionary(
   dict = 'strong',
   onProgress?: (p: StudyDownloadProgress) => void,
 ): Promise<void> {
-  await run('DELETE FROM dictionary_entries WHERE dict = ?', [dict]);
-  let page = 1;
-  let totalPages = 1;
-  let total = 0;
+  if (await isDictionaryDownloaded(dict)) return;
+  const checkpointKey = dictCheckpointKey(dict);
+  const checkpoint = await readPageCheckpoint(checkpointKey);
+  if (!checkpoint) {
+    await withWriteTransaction(async (db) => {
+      await db.runAsync('DELETE FROM dictionary_entries WHERE dict = ?', [dict]);
+      await db.runAsync('DELETE FROM meta WHERE key IN (?, ?)', [checkpointKey, dictMetaKey(dict)]);
+    });
+  }
+  let page = checkpoint?.nextPage ?? 1;
+  let totalPages = checkpoint?.totalPages ?? 1;
+  let total = checkpoint?.total ?? 0;
+  onProgress?.({ phase: 'Diccionario', current: page - 1, total: totalPages });
   while (page <= totalPages) {
     const res = await api.exportDictionary(dict, page);
     totalPages = res.totalPages;
     total = res.total;
-    onProgress?.({ phase: 'Diccionario', current: page, total: totalPages });
-    await run('BEGIN');
-    try {
+    await withWriteTransaction(async (db) => {
       for (let i = 0; i < res.rows.length; i += DICT_CHUNK) {
         const chunk = res.rows.slice(i, i + DICT_CHUNK);
         const placeholders = chunk.map(() => '(?, ?, ?, ?, ?)').join(', ');
@@ -68,24 +78,31 @@ export async function downloadDictionary(
         for (const [code, lemma, transliteration, definition] of chunk) {
           params.push(dict, code, lemma ?? '', transliteration ?? '', definition ?? '');
         }
-        await run(
+        await db.runAsync(
           `INSERT OR REPLACE INTO dictionary_entries (dict, code, lemma, transliteration, definition) VALUES ${placeholders}`,
           params,
         );
       }
-      await run('COMMIT');
-    } catch (err) {
-      await run('ROLLBACK');
-      throw err;
-    }
+      await db.runAsync('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)', [
+        checkpointKey, JSON.stringify({ nextPage: page + 1, totalPages, total } satisfies PageCheckpoint),
+      ]);
+    });
+    onProgress?.({ phase: 'Diccionario', current: page, total: totalPages });
     page++;
   }
-  await setMeta(dictMetaKey(dict), JSON.stringify({ downloadedAt: nowIso(), total } satisfies StudyDownloadInfo));
+  await withWriteTransaction(async (db) => {
+    await db.runAsync('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)', [
+      dictMetaKey(dict), JSON.stringify({ downloadedAt: nowIso(), total } satisfies StudyDownloadInfo),
+    ]);
+    await db.runAsync('DELETE FROM meta WHERE key = ?', [checkpointKey]);
+  });
 }
 
 export async function deleteDictionary(dict = 'strong'): Promise<void> {
-  await run('DELETE FROM dictionary_entries WHERE dict = ?', [dict]);
-  await run('DELETE FROM meta WHERE key = ?', [dictMetaKey(dict)]);
+  await withWriteTransaction(async (db) => {
+    await db.runAsync('DELETE FROM dictionary_entries WHERE dict = ?', [dict]);
+    await db.runAsync('DELETE FROM meta WHERE key IN (?, ?)', [dictMetaKey(dict), dictCheckpointKey(dict)]);
+  });
 }
 
 interface DictRow {
@@ -180,17 +197,23 @@ export async function areCrossRefsDownloaded(): Promise<boolean> {
 export async function downloadCrossReferences(
   onProgress?: (p: StudyDownloadProgress) => void,
 ): Promise<void> {
-  await run('DELETE FROM cross_references');
-  let page = 1;
-  let totalPages = 1;
-  let total = 0;
+  if (await areCrossRefsDownloaded()) return;
+  const checkpoint = await readPageCheckpoint(REFS_CHECKPOINT_KEY);
+  if (!checkpoint) {
+    await withWriteTransaction(async (db) => {
+      await db.runAsync('DELETE FROM cross_references');
+      await db.runAsync('DELETE FROM meta WHERE key IN (?, ?)', [REFS_CHECKPOINT_KEY, REFS_META_KEY]);
+    });
+  }
+  let page = checkpoint?.nextPage ?? 1;
+  let totalPages = checkpoint?.totalPages ?? 1;
+  let total = checkpoint?.total ?? 0;
+  onProgress?.({ phase: 'Referencias', current: page - 1, total: totalPages });
   while (page <= totalPages) {
     const res = await api.exportCrossReferences(page);
     totalPages = res.totalPages;
     total = res.total;
-    onProgress?.({ phase: 'Referencias', current: page, total: totalPages });
-    await run('BEGIN');
-    try {
+    await withWriteTransaction(async (db) => {
       for (let i = 0; i < res.rows.length; i += REFS_CHUNK) {
         const chunk = res.rows.slice(i, i + REFS_CHUNK);
         const placeholders = chunk.map(() => '(?, ?, ?)').join(', ');
@@ -198,24 +221,31 @@ export async function downloadCrossReferences(
         for (const [origen, destino, votos] of chunk) {
           params.push(origen, destino, votos ?? 0);
         }
-        await run(
+        await db.runAsync(
           `INSERT INTO cross_references (vid_origen, vid_destino, votos) VALUES ${placeholders}`,
           params,
         );
       }
-      await run('COMMIT');
-    } catch (err) {
-      await run('ROLLBACK');
-      throw err;
-    }
+      await db.runAsync('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)', [
+        REFS_CHECKPOINT_KEY, JSON.stringify({ nextPage: page + 1, totalPages, total } satisfies PageCheckpoint),
+      ]);
+    });
+    onProgress?.({ phase: 'Referencias', current: page, total: totalPages });
     page++;
   }
-  await setMeta(REFS_META_KEY, JSON.stringify({ downloadedAt: nowIso(), total } satisfies StudyDownloadInfo));
+  await withWriteTransaction(async (db) => {
+    await db.runAsync('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)', [
+      REFS_META_KEY, JSON.stringify({ downloadedAt: nowIso(), total } satisfies StudyDownloadInfo),
+    ]);
+    await db.runAsync('DELETE FROM meta WHERE key = ?', [REFS_CHECKPOINT_KEY]);
+  });
 }
 
 export async function deleteCrossReferences(): Promise<void> {
-  await run('DELETE FROM cross_references');
-  await run('DELETE FROM meta WHERE key = ?', [REFS_META_KEY]);
+  await withWriteTransaction(async (db) => {
+    await db.runAsync('DELETE FROM cross_references');
+    await db.runAsync('DELETE FROM meta WHERE key IN (?, ?)', [REFS_META_KEY, REFS_CHECKPOINT_KEY]);
+  });
 }
 
 // Agregación capítulo-a-capítulo para el diagrama de arcos: claves

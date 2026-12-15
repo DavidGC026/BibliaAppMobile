@@ -144,6 +144,7 @@ CREATE INDEX IF NOT EXISTS idx_verse_notes_chapter ON verse_notes(book_id, chapt
 `;
 
 let dbReady: Promise<SQLite.SQLiteDatabase> | null = null;
+let pendingWrite: Promise<void> = Promise.resolve();
 
 async function initSchema(db: SQLite.SQLiteDatabase) {
   await db.execAsync(SCHEMA);
@@ -164,9 +165,20 @@ export async function getDb(): Promise<SQLite.SQLiteDatabase> {
   return dbReady;
 }
 
-export async function run(sql: string, params: (string | number | null)[] = []) {
-  const db = await getDb();
-  return db.runAsync(sql, params);
+function serializeWrite<T>(operation: (db: SQLite.SQLiteDatabase) => Promise<T>): Promise<T> {
+  const write = pendingWrite.then(async () => operation(await getDb()));
+  pendingWrite = write.then(() => {}, () => {});
+  return write;
+}
+
+export function run(sql: string, params: (string | number | null)[] = []) {
+  return serializeWrite((db) => db.runAsync(sql, params));
+}
+
+/** Las filas y su punto de reanudación se confirman juntas. Dentro del
+ * callback se usa db.runAsync, para no volver a entrar en la cola de escrituras. */
+export function withWriteTransaction(operation: (db: SQLite.SQLiteDatabase) => Promise<void>) {
+  return serializeWrite((db) => db.withTransactionAsync(() => operation(db)));
 }
 
 export async function getFirst<T>(sql: string, params: (string | number | null)[] = []): Promise<T | null> {

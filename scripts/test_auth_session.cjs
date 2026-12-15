@@ -325,3 +325,38 @@ test('unmounting immediately after logout cannot cancel deletion from SecureStor
   assert.equal(entries.has(TOKEN_KEY), false);
   assert.equal(entries.has(USER_KEY), false);
 });
+
+test('prepares private offline data before restoring or publishing a different account', async () => {
+  const { storage } = setup(); const prepared = [];
+  const controller = createSessionController(storage, async () => { throw Error('offline'); }, {
+    prepareUser: async (profile, restoring) => { prepared.push([profile.id, restoring]); assert.equal(controller.getSnapshot().user, null); },
+  });
+  await controller.bootstrap(); assert.deepEqual(prepared, [[user.id, true]]);
+  await controller.clear();
+  await controller.signIn(async () => ({ token: 'next', user: otherUser }));
+  assert.deepEqual(prepared[1], [otherUser.id, false]); assert.equal(controller.getSnapshot().user.id, otherUser.id);
+});
+
+test('a delayed offline preparation cannot restore a logged-out session', async () => {
+  const { storage, entries } = setup(); const preparing = deferred(), entered = deferred();
+  const controller = createSessionController(storage, async () => ({ user }), { prepareUser: async () => { entered.resolve(); await preparing.promise; } });
+  const bootstrap = controller.bootstrap(); await entered.promise;
+  const logout = controller.clear(); preparing.resolve(); await Promise.all([bootstrap, logout]);
+  assert.equal(controller.getSnapshot().token, null); assert.equal(entries.has(TOKEN_KEY), false);
+});
+
+test('failed offline preparation does not expose a different account or discard its stored credential', async () => {
+  const { storage, entries } = setup();
+  const controller = createSessionController(storage, async () => ({ user }), { prepareUser: async () => { throw Error('disk unavailable'); } });
+  await controller.bootstrap(); assert.equal(controller.getSnapshot().user, null); assert.equal(entries.get(TOKEN_KEY), 'v2:original');
+  await assert.rejects(controller.signIn(async () => ({ token: 'other', user: otherUser })), /disk unavailable/);
+  assert.equal(controller.getSnapshot().user, null); assert.equal(entries.get(TOKEN_KEY), 'v2:original');
+});
+
+
+test('refresh retries restoration after offline storage becomes available again', async () => {
+  const { storage } = setup(); let unavailable = true;
+  const controller = createSessionController(storage, async () => ({ user }), { prepareUser: async () => { if (unavailable) throw Error('disk'); } });
+  await controller.bootstrap(); assert.equal(controller.getSnapshot().user, null);
+  unavailable = false; await controller.refresh(); assert.equal(controller.getSnapshot().user.id, user.id);
+});

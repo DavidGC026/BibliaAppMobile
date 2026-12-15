@@ -1,7 +1,13 @@
 import 'expo-router/entry';
-import { Platform } from 'react-native';
+import { AppRegistry, Platform } from 'react-native';
+import { OFFLINE_DOWNLOAD_TASK } from './lib/offline/backgroundDownloads';
 
 if (Platform.OS === 'android') {
+  AppRegistry.registerHeadlessTask(OFFLINE_DOWNLOAD_TASK, () => async () => {
+    const { runOfflineDownloadsInBackground } = await import('./lib/offlineDownloadManager');
+    await runOfflineDownloadsInBackground();
+  });
+
   const {
     registerWidgetConfigurationScreen,
     registerWidgetTaskHandler,

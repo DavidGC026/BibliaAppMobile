@@ -40,7 +40,7 @@ export function CompleteVerse(props: Props) {
   return <GameCard>
     <GameText heading>Prepara tu partida</GameText><GameText>Versión bíblica</GameText>
     {bibles.length > 0 && <View style={{ borderWidth: 1, borderColor: colors.border, borderRadius: 10, overflow: 'hidden' }}><Picker enabled={!settings?.review} accessibilityLabel="Versión bíblica" selectedValue={bibleId ?? loaded?.bible.bibleId} onValueChange={(value) => { if (value != null) setBibleId(Number(value)); }} style={{ color: colors.text }} dropdownIconColor={colors.text} itemStyle={{ color: colors.text }}>{bibles.map((bible) => <Picker.Item key={bible.bibleId} label={`${bible.name} (${bible.abbr})`} value={bible.bibleId} />)}</Picker></View>}
-    {!order && settings?.mode !== 'daily' && <><GameButton label="Con opciones · elige una palabra" secondary={difficulty !== 'options'} selected={difficulty === 'options'} onPress={() => setDifficulty('options')} />
+    {!order && settings?.mode !== 'daily' && <><GameButton label={`Con opciones · ${settings?.choiceCount ?? 4} palabras`} secondary={difficulty !== 'options'} selected={difficulty === 'options'} onPress={() => setDifficulty('options')} />
     <GameButton label="De memoria · escribe la palabra" secondary={difficulty !== 'write'} selected={difficulty === 'write'} onPress={() => setDifficulty('write')} /></>}
     <GameText muted>{count} {count === 1 ? 'versículo' : 'versículos'}, sin límite de tiempo. {order ? 'Toca las palabras en orden. Toca una palabra colocada para devolverla al grupo.' : 'Las tildes no cuentan al escribir.'}</GameText>
     {loading && <ActivityIndicator accessibilityLabel="Cargando versículos" color={colors.primary} />}
@@ -67,7 +67,7 @@ function VerseRound({ verses, bible, difficulty, onComplete, onOpen, onRestart, 
   const question = game.question;
   const correct = game.answered && normalizeAnswer(game.answers[game.index]) === normalizeAnswer(question.answer);
   return <View style={styles.column}>
-    <GameText muted>Versículo {game.index + 1} de {game.questions.length} · {bible.abbr} · {game.correctCount} aciertos</GameText>
+    <GameText muted>Versículo {game.index + 1} de {game.questions.length} · {bible.abbr} · {game.correctCount} aciertos{difficulty === 'options' ? ` · ${question.options.length} opciones` : ''}</GameText>
     <GameCard>
       <GameText>{question.verse.bookName} {question.verse.chapter}:{question.verse.verse}</GameText>
       <Text style={[styles.verse, { color: colors.text }]}>{question.before}<Text accessibilityLabel={game.answered ? question.answer : 'palabra que falta'} style={{ fontWeight: '700', textDecorationLine: 'underline' }}>{game.answered ? question.answer : ' _____ '}</Text>{question.after}</Text>

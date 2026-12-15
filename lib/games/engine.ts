@@ -77,7 +77,7 @@ function candidateWords(text: string) {
     .filter((match) => match[0].length >= 4 && !SKIP_WORDS.has(normalizeAnswer(match[0])))
 }
 
-export function createVerseQuestions(verses: readonly GameVerse[], count = 5, random = Math.random, focus?: Pick<GameVerse, "bookId" | "chapter" | "verse">): VerseQuestion[] {
+export function createVerseQuestions(verses: readonly GameVerse[], count = 5, random = Math.random, focus?: Pick<GameVerse, "bookId" | "chapter" | "verse">, choiceCount: 4 | 6 = 4): VerseQuestion[] {
   const candidates = [...verses].sort((a, b) => a.bookId - b.bookId || a.chapter - b.chapter || a.verse - b.verse).filter((verse) => candidateWords(verse.text).length > 0)
   const vocabulary = new Map<string, string>()
   candidates.forEach((verse) => candidateWords(verse.text).forEach(([word]) => {
@@ -92,7 +92,7 @@ export function createVerseQuestions(verses: readonly GameVerse[], count = 5, ra
     const start = match.index!
     const alternatives = shuffle([...vocabulary.entries()]
       .filter(([normalized]) => normalized !== normalizeAnswer(answer)), random)
-      .slice(0, 3).map(([, word]) => word)
+      .slice(0, choiceCount - 1).map(([, word]) => word)
     return {
       verse, before: verse.text.slice(0, start), after: verse.text.slice(start + answer.length),
       answer, options: shuffle([answer, ...alternatives], random),

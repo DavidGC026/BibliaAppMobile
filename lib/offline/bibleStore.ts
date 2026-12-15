@@ -1,8 +1,9 @@
 import * as api from '@/lib/api';
-import { getAll, getFirst, nowIso, run } from '@/lib/db';
+import { getAll, getFirst, getMeta, nowIso, run, withWriteTransaction } from '@/lib/db';
 import type { BibleVersion, Book, Verse } from '@/lib/types';
 
 export type DownloadProgress = { phase: string; current: number; total: number };
+const bibleCheckpointKey = (bibleId: number) => `bible_download_books_v1:${bibleId}`;
 
 interface BibleRow {
   bible_id: number;
@@ -154,12 +155,13 @@ async function fetchBookVersesByChapter(
   return all;
 }
 
-async function insertVerses(bibleId: number, verses: Verse[]) {
-  for (const v of verses) {
-    await run(
-      `INSERT OR REPLACE INTO verses (bible_id, book_id, chapter, verse, id, text)
-       VALUES (?, ?, ?, ?, ?, ?)`,
-      [bibleId, v.bookId, v.chapter, v.verse, v.id, v.text],
+async function insertVerses(bibleId: number, verses: Verse[], write: typeof run = run) {
+  for (let start = 0; start < verses.length; start += 250) {
+    const chunk = verses.slice(start, start + 250);
+    await write(
+      `INSERT OR REPLACE INTO verses (bible_id, book_id, chapter, verse, id, text) VALUES
+       ${chunk.map(() => '(?, ?, ?, ?, ?, ?)').join(', ')}`,
+      chunk.flatMap((v) => [bibleId, v.bookId, v.chapter, v.verse, v.id, v.text]),
     );
   }
 }
@@ -174,6 +176,7 @@ export async function downloadBible(
   if (meta.canDownload !== true) {
     throw new Error('La licencia de esta versión solo permite lectura en línea.');
   }
+  if (await isBibleDownloaded(bibleId)) return;
 
   await upsertBibleMeta(meta);
   const { books } = await api.listBooks(bibleId);
@@ -187,29 +190,49 @@ export async function downloadBible(
   }
 
   const total = books.length;
-  let current = 0;
+  const checkpointKey = bibleCheckpointKey(bibleId);
+  let completedBooks: number[] = [];
+  try {
+    const saved = JSON.parse(await getMeta(checkpointKey) ?? '[]');
+    if (Array.isArray(saved)) {
+      completedBooks = books.filter((book) => saved.includes(book.bookId)).map((book) => book.bookId);
+    }
+  } catch { /* Un punto de reanudación inválido se reconstruye. */ }
+  let current = completedBooks.length;
+  onProgress?.({ phase: 'Biblia', current, total });
 
   for (const book of books) {
-    current++;
+    if (completedBooks.includes(book.bookId)) continue;
     onProgress?.({ phase: book.bookName, current, total });
 
     let verses = await fetchBookVersesBulk(bibleId, book.bookId);
     if (!verses) {
       verses = await fetchBookVersesByChapter(bibleId, book.bookId, book.chapters);
     }
-    await insertVerses(bibleId, verses);
+    const nextCompleted = [...completedBooks, book.bookId];
+    await withWriteTransaction(async (db) => {
+      await db.runAsync('DELETE FROM verses WHERE bible_id = ? AND book_id = ?', [bibleId, book.bookId]);
+      await insertVerses(bibleId, verses, (sql, params = []) => db.runAsync(sql, params));
+      await db.runAsync('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)', [checkpointKey, JSON.stringify(nextCompleted)]);
+    });
+    completedBooks = nextCompleted;
+    current++;
+    onProgress?.({ phase: book.bookName, current, total });
   }
 
-  await run('UPDATE bibles SET downloaded = 1, downloaded_at = ? WHERE bible_id = ?', [
-    nowIso(),
-    bibleId,
-  ]);
+  await withWriteTransaction(async (db) => {
+    await db.runAsync('UPDATE bibles SET downloaded = 1, downloaded_at = ? WHERE bible_id = ?', [nowIso(), bibleId]);
+    await db.runAsync('DELETE FROM meta WHERE key = ?', [checkpointKey]);
+  });
 }
 
 export async function deleteDownloadedBible(bibleId: number) {
-  await run('DELETE FROM verses WHERE bible_id = ?', [bibleId]);
-  await run('DELETE FROM books WHERE bible_id = ?', [bibleId]);
-  await run('UPDATE bibles SET downloaded = 0, downloaded_at = NULL WHERE bible_id = ?', [bibleId]);
+  await withWriteTransaction(async (db) => {
+    await db.runAsync('DELETE FROM verses WHERE bible_id = ?', [bibleId]);
+    await db.runAsync('DELETE FROM books WHERE bible_id = ?', [bibleId]);
+    await db.runAsync('UPDATE bibles SET downloaded = 0, downloaded_at = NULL WHERE bible_id = ?', [bibleId]);
+    await db.runAsync('DELETE FROM meta WHERE key = ?', [bibleCheckpointKey(bibleId)]);
+  });
 }
 
 export async function cacheBibleCatalog(bibles: BibleVersion[]) {
@@ -235,6 +258,6 @@ export async function cacheBooks(bibleId: number, books: Book[]) {
   }
 }
 
-export async function cacheChapterVerses(bibleId: number, bookId: number, chapter: number, verses: Verse[]) {
+export async function cacheChapterVerses(bibleId: number, _bookId: number, _chapter: number, verses: Verse[]) {
   await insertVerses(bibleId, verses);
 }

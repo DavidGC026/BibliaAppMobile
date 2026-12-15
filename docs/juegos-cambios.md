@@ -1,5 +1,47 @@
 # Evolución de los juegos bíblicos
 
+## Ampliación del 27 de octubre de 2026
+
+- Web, Android y escritorio incorporan **¿Quién soy?** y **Verdadero o falso**.
+  Ambos usan las parejas publicadas, muestran la corrección y enlazan al pasaje.
+- **Personalizar práctica → Opciones de respuesta** permite elegir 4 o 6 en
+  completar versículos y ¿Quién soy?. La preferencia se guarda en el dispositivo
+  y en la partida; el reto diario mantiene 4 opciones para todos.
+- Los juegos nuevos participan en retos diarios, puntos por cuenta, guardados,
+  repasos de errores y resumen semanal. El historial de los cuatro juegos
+  anteriores se conserva y los dos nuevos empiezan con cero puntos.
+- Cada partida guarda su selección y semilla. Al recargar, sincronizar o editar
+  el catálogo se conservan las mismas preguntas, respuestas y alternativas.
+- El catálogo publicado no se reemplaza. No se agregan traducciones bíblicas
+  al almacenamiento del progreso ni dependencias nuevas a las aplicaciones.
+- Se corrige un interbloqueo al guardar progreso simultáneamente desde dos
+  dispositivos: la creación o recuperación de la fila obtiene el bloqueo de
+  escritura antes de combinar las operaciones.
+
+### Validación y entrega
+
+- `npm run check` y TypeScript correctos en web, Android y escritorio. Reglas y
+  documentación compartidas comprobadas con `sync_games.cjs --check`.
+- API real con cuentas ficticias y base temporal: partidas de ambos juegos,
+  repasos, concurrencia, aislamiento de cuentas y resultados diarios sin duplicados.
+- Una partida iniciada en web continuó en escritorio con la misma pregunta y
+  seis alternativas; el resultado volvió a web sin duplicarse.
+- Navegador sobre la web publicada: ambos juegos completos, seis alternativas,
+  recuperación al recargar, correcciones, repaso, retos repetidos sin sumar otra
+  vez y pantalla de 375 px sin desbordamiento horizontal.
+- APK Android **4.5.0**, código **59**, paquete `com.bibliaapp.mobile`, con las
+  cuatro arquitecturas. Firma de release dvguzman y alineación de 16 KB verificadas;
+  bundle idéntico al generado por Gradle. Tamaño: **149 404 308 bytes**.
+- APK instalado en emulador Android 15: ambos cuestionarios completados con
+  5/5, seis alternativas, corrección, cierre y recuperación de una partida e
+  historial de dos partidas y 200 puntos. No se probó en un teléfono físico.
+- SHA-256 del APK:
+  `fc2044e56db6aa88bb89c68108e3ed33fcd6ed1293d80678375be9935f563ee7`.
+- Escritorio **0.4.0** compilado y empaquetado para Linux: Arch, Debian y AppImage.
+  Esta entrega no genera un instalador de Windows.
+- Web publicada en `https://biblia2.dvguzman.com/?section=games`. APK disponible
+  mediante `/api/mobile-release/download`; paquetes Linux en `/desktop/releases/`.
+
 ## Versión 4.4.0 · 6 de septiembre de 2026
 
 Se incorporan progreso compartido por cuenta, partidas recuperables, filtros de
