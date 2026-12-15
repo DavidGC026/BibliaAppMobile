@@ -13,6 +13,9 @@ export default ({ config }: ConfigContext): ExpoConfig => {
   const base = appJson.expo as ExpoConfig;
   const variant = process.env.APP_VARIANT ?? process.env.EXPO_PUBLIC_APP_VARIANT ?? 'internal';
   const isInternal = variant === 'internal';
+  // El APK firmado que se distribuye desde la web precede a la separación de EAS.
+  // Conserva su identidad Android y los dos enlaces que ya recibe el manifiesto.
+  const directApk = isInternal && process.env.BIBLIA_DVG_APK === '1';
 
   if (!isInternal) {
     const missing = PUBLIC_REQUIRED_ENV.filter((name) => !process.env[name]);
@@ -26,10 +29,10 @@ export default ({ config }: ConfigContext): ExpoConfig => {
   return {
     ...config,
     ...base,
-    name: isInternal ? 'BibliaAPP Interna' : 'BibliaAPP',
+    name: isInternal && !directApk ? 'BibliaAPP Interna' : 'BibliaAPP',
     description:
       'Aplicación cristiana sin fines de lucro para leer, estudiar y compartir las Escrituras.',
-    scheme: isInternal ? 'bibliaapp-internal' : 'bibliaapp',
+    scheme: directApk ? ['bibliaapp', 'bibliaapp-internal'] : isInternal ? 'bibliaapp-internal' : 'bibliaapp',
     ios: {
       ...base.ios,
       supportsTablet: false,
@@ -52,7 +55,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     },
     android: {
       ...base.android,
-      package: isInternal
+      package: isInternal && !directApk
         ? 'com.bibliaapp.mobile.internal'
         : 'com.bibliaapp.mobile',
       permissions: ['android.permission.CAMERA'],

@@ -1,6 +1,5 @@
 import { Picker } from '@react-native-picker/picker';
 import { router } from 'expo-router';
-import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -13,58 +12,27 @@ import {
 
 import { useThemeColors } from '@/hooks/useThemeColors';
 import { useContentPadding } from '@/hooks/useContentPadding';
-import * as api from '@/lib/api';
-import { DEFAULT_BIBLE_ID } from '@/lib/config';
-import type { BibleVersion, Verse } from '@/lib/types';
+import { useBibleSearch } from '@/lib/useBibleSearch';
+import type { Verse } from '@/lib/types';
 
-export function BibleSearch({ onOpenVerse }: { onOpenVerse?: (bookId: number, chapter: number) => void }) {
+export function BibleSearch({ onOpenVerse }: {
+  onOpenVerse?: (bookId: number, chapter: number, bibleId: number, verse: number) => void;
+}) {
   const colors = useThemeColors();
   const contentPadding = useContentPadding();
-  const [bibles, setBibles] = useState<BibleVersion[]>([]);
-  const [bibleId, setBibleId] = useState(DEFAULT_BIBLE_ID);
-  const [query, setQuery] = useState('');
-  const [results, setResults] = useState<Verse[]>([]);
-  const [isReference, setIsReference] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    api.listBibles().then(({ bibles: list, defaultBibleId }) => {
-      setBibles(list);
-      if (!list.some((bible) => bible.bibleId === bibleId)) {
-        setBibleId(defaultBibleId ?? list[0]?.bibleId ?? 0);
-      }
-    }).catch(() => {});
-  }, []);
-
-  const search = async () => {
-    const q = query.trim();
-    if (q.length < 2) {
-      setError('Escribe al menos 2 caracteres');
-      return;
-    }
-    setLoading(true);
-    setError(null);
-    try {
-      const data = await api.searchVerses(bibleId, q);
-      setResults(data.verses);
-      setIsReference(!!data.isReference);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Error en la búsqueda');
-      setResults([]);
-    } finally {
-      setLoading(false);
-    }
-  };
+  const {
+    bibles, bibleId, query, results, isReference, hasMore, searched, loading, error,
+    search, changeBible, changeQuery,
+  } = useBibleSearch();
 
   const openInReader = (verse: Verse) => {
     if (onOpenVerse) {
-      onOpenVerse(verse.bookId, verse.chapter);
+      onOpenVerse(verse.bookId, verse.chapter, bibleId, verse.verse);
       return;
     }
     router.push({
       pathname: '/(tabs)/bible',
-      params: { bookId: String(verse.bookId), chapter: String(verse.chapter) },
+      params: { bookId: String(verse.bookId), chapter: String(verse.chapter), bibleId: String(bibleId), verse: String(verse.verse) },
     });
   };
 
@@ -75,7 +43,7 @@ export function BibleSearch({ onOpenVerse }: { onOpenVerse?: (bookId: number, ch
           <View style={[styles.pickerWrap, { borderColor: colors.border }]}>
             <Picker
               selectedValue={bibleId}
-              onValueChange={(v) => setBibleId(Number(v))}
+              onValueChange={(v) => changeBible(Number(v))}
               style={{ color: colors.text }}
             >
               {bibles.map((b) => (
@@ -89,7 +57,7 @@ export function BibleSearch({ onOpenVerse }: { onOpenVerse?: (bookId: number, ch
           placeholder="Juan 3:16, amor, fe…"
           placeholderTextColor={colors.textMuted}
           value={query}
-          onChangeText={setQuery}
+          onChangeText={changeQuery}
           onSubmitEditing={search}
           returnKeyType="search"
         />
@@ -107,6 +75,12 @@ export function BibleSearch({ onOpenVerse }: { onOpenVerse?: (bookId: number, ch
         <Text style={[styles.hint, { color: colors.textMuted }]}>Referencia bíblica</Text>
       ) : null}
 
+      {hasMore ? (
+        <Text style={[styles.hint, { color: colors.textMuted }]}>
+          Se muestran los primeros {results.length} resultados. Afina la búsqueda para ver otros.
+        </Text>
+      ) : null}
+
       <FlatList
         data={results}
         keyExtractor={(item) => String(item.id)}
@@ -116,7 +90,7 @@ export function BibleSearch({ onOpenVerse }: { onOpenVerse?: (bookId: number, ch
         ListEmptyComponent={
           loading ? (
             <ActivityIndicator color={colors.primary} style={{ marginTop: 32 }} />
-          ) : query.trim().length >= 2 ? (
+          ) : error ? null : searched ? (
             <Text style={[styles.empty, { color: colors.textMuted }]}>Sin resultados</Text>
           ) : (
             <Text style={[styles.empty, { color: colors.textMuted }]}>

@@ -16,15 +16,13 @@ import { ChapterStudyDownloads } from '@/components/study/ChapterStudyDownloads'
 import { downloadBackgroundHint } from '@/lib/offline/backgroundDownloads';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { useContentPadding } from '@/hooks/useContentPadding';
-import * as api from '@/lib/api';
 import {
   deleteCrossReferences,
   deleteDictionary,
   deleteDownloadedBible,
   getCrossRefsDownloadInfo,
   getDictionaryDownloadInfo,
-  getDownloadedSize,
-  listLocalBibles,
+  repoListBiblesWithStatus,
   type DownloadProgress,
   type StudyDownloadProgress,
 } from '@/lib/repo';
@@ -73,6 +71,7 @@ export default function DownloadsScreen() {
   const contentPadding = useContentPadding();
   const [items, setItems] = useState<BibleStatus[]>([]);
   const [loading, setLoading] = useState(true);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
   const [study, setStudy] = useState<StudyStatus[]>(() =>
     STUDY_ITEMS.map((s) => ({ ...s, downloaded: false, total: 0, downloading: false })),
   );
@@ -94,35 +93,12 @@ export default function DownloadsScreen() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const { bibles } = await api.listBibles();
-      const local = await listLocalBibles();
-      const localMap = new Map(local.map((b) => [b.bibleId, b]));
-      const merged: BibleStatus[] = await Promise.all(
-        bibles.map(async (b) => {
-          const loc = localMap.get(b.bibleId);
-          const verseCount = loc?.downloaded ? await getDownloadedSize(b.bibleId) : 0;
-          return {
-            ...b,
-            downloaded: loc?.downloaded ?? false,
-            verseCount,
-            downloading: false,
-          };
-        }),
-      );
-      setItems(merged);
-    } catch {
-      const local = await listLocalBibles();
-      setItems(
-        local.map((b) => ({
-          ...b,
-          bibleId: b.bibleId,
-          abbr: b.abbr,
-          name: b.name,
-          downloaded: b.downloaded,
-          verseCount: 0,
-          downloading: false,
-        })),
-      );
+      const versions = await repoListBiblesWithStatus();
+      setCatalogError(versions.length ? null : 'No hay versiones disponibles.');
+      setItems(versions.map(b => ({ ...b, downloading: false })));
+    } catch (error) {
+      setCatalogError(error instanceof Error ? error.message : 'No se pudo cargar el catálogo.');
+      setItems([]);
     } finally {
       setLoading(false);
     }
@@ -217,6 +193,11 @@ export default function DownloadsScreen() {
 
       {loading ? (
         <ActivityIndicator color={colors.primary} style={{ marginTop: 32 }} />
+      ) : catalogError ? (
+        <Card style={styles.card}>
+          <Text style={{ color: colors.textMuted }}>{catalogError}</Text>
+          <Button label="Reintentar" variant="outline" onPress={load} />
+        </Card>
       ) : (
         items.map((b) => {
           const task = taskForBible(b.bibleId);

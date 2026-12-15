@@ -15,7 +15,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useThemeColors } from '@/hooks/useThemeColors';
 import { useContentPadding } from '@/hooks/useContentPadding';
-import * as api from '@/lib/api';
+import * as repo from '@/lib/repo';
 import { DEFAULT_BIBLE_ID } from '@/lib/config';
 import { formatVerseInsertion } from '@/lib/verseInsert';
 import type { BibleVersion, Book, Verse } from '@/lib/types';
@@ -41,34 +41,45 @@ export function InsertVerseModal({ visible, onClose, onInsert }: InsertVerseModa
 
   useEffect(() => {
     if (!visible) return;
-    api.listBibles().then(({ bibles: list, defaultBibleId }) => {
+    let active = true;
+    repo.repoListBibles().then(({ bibles: list, defaultBibleId }) => {
+      if (!active) return;
       setBibles(list);
-      if (!list.some((bible) => bible.bibleId === bibleId)) {
-        setBibleId(defaultBibleId ?? list[0]?.bibleId ?? 0);
-      }
-    }).catch(() => {});
+      setBibleId(current => list.some(b => b.bibleId === current)
+        ? current : defaultBibleId ?? list[0]?.bibleId ?? 0);
+    }).catch(() => { if (active) setBibles([]); });
+    return () => { active = false; };
   }, [visible]);
 
   useEffect(() => {
     if (!visible || !bibleId) return;
-    api.listBooks(bibleId).then(({ books: list }) => {
+    let active = true;
+    setLoadingVerses(false);
+    setBooks([]);
+    setBookId(null);
+    setVerses([]);
+    setSelected([]);
+    repo.repoListBooks(bibleId).then(({ books: list }) => {
+      if (!active) return;
       setBooks(list);
       setBookId(list[0]?.bookId ?? null);
       setChapter(1);
-      setSelected([]);
     }).catch(() => {});
+    return () => { active = false; };
   }, [visible, bibleId]);
 
   useEffect(() => {
     if (!visible || !bookId) return;
+    let active = true;
     setLoadingVerses(true);
+    setVerses([]);
     setSelected([]);
     setQuery('');
-    api
-      .getVerses(bibleId, bookId, chapter)
-      .then(({ verses: list }) => setVerses(list))
-      .catch(() => setVerses([]))
-      .finally(() => setLoadingVerses(false));
+    repo.repoGetVerses(bibleId, bookId, chapter)
+      .then(({ verses: list }) => { if (active) setVerses(list); })
+      .catch(() => { if (active) setVerses([]); })
+      .finally(() => { if (active) setLoadingVerses(false); });
+    return () => { active = false; };
   }, [visible, bibleId, bookId, chapter]);
 
   const selectedBook = books.find((b) => b.bookId === bookId);

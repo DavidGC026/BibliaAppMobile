@@ -4,8 +4,10 @@
  */
 export function cleanTtsText(text: string): string {
   return text
+    .replace(/<[^>]*>/g, ' ')
     .replace(/\[\d+\]/g, '')
     .replace(/\{[HG]\d+\}/gi, '')
+    .replace(/\b[HG]\d+\b/gi, '')
     .replace(/\s+/g, ' ')
     .trim();
 }

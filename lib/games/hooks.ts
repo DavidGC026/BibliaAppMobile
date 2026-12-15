@@ -35,12 +35,13 @@ function useReviewReport(key: string | null, attempt: ReviewAttempt | null, onAt
 }
 export function useRoundCheckpoint(checkpoint: RoundCheckpoint, context: RoundContext) {
   const last = useRef("")
+  const { onCheckpoint } = context
   const serialized = JSON.stringify(checkpoint)
   useEffect(() => {
-    if (last.current === serialized || !context.onCheckpoint) return
+    if (last.current === serialized || !onCheckpoint) return
     last.current = serialized
-    context.onCheckpoint(JSON.parse(serialized))
-  }, [serialized, context.onCheckpoint])
+    onCheckpoint(JSON.parse(serialized))
+  }, [serialized, onCheckpoint])
 }
 function verseTarget(kind: "complete" | "order", verse: GameVerse, bibleId: number) {
   return { kind, bibleId, passage: { bookId: verse.bookId, chapter: verse.chapter, verse: verse.verse, reference: `${verse.bookName} ${verse.chapter}:${verse.verse}` } }

@@ -52,6 +52,10 @@ function warn(msg, hint) {
 const app = JSON.parse(fs.readFileSync(APP_JSON, 'utf8')).expo
 
 if (!fs.existsSync(GRADLE)) {
+  if (process.env.BIBLIA_DVG_APK === '1') {
+    console.error('Genera android/ con el perfil de distribución directa antes de verificar el APK.')
+    process.exit(1)
+  }
   console.log('No hay carpeta android/ generada: nada que comparar.')
   console.log('Genérala con:  npm run prebuild:android')
   process.exit(0)
@@ -214,27 +218,34 @@ function expectedFromAppConfig() {
 }
 
 const expected = expectedFromAppConfig()
+const directApk = process.env.BIBLIA_DVG_APK === '1'
+const identityMismatch = directApk ? fail : warn
+if (directApk && (variant !== 'internal' || process.env.EXPO_PUBLIC_APP_VARIANT !== 'internal')) {
+  fail('La identidad de distribución directa requiere la variante interna en Expo y en el bundle',
+    'Usa npm run check:native:dvg o npm run build:android:dvg')
+}
 
 if (expected?.package && nativeApplicationId && expected.package !== nativeApplicationId) {
-  warn(
+  identityMismatch(
     `paquete desfasado: la variante ${variant ?? 'por omisión'} espera ${expected.package} y android/ tiene ${nativeApplicationId}`,
     'gradle no vuelve a hacer prebuild, así que hoy se compila con el paquete nativo. ' +
       'Si algún día se regenera android/, la app cambiará de identidad (otra instalación, otra firma OAuth).',
   )
 }
 
-if (expected?.scheme && fs.existsSync(MANIFEST)) {
-  const manifest = fs.readFileSync(MANIFEST, 'utf8')
-  if (!manifest.includes(`android:scheme="${expected.scheme}"`)) {
-    warn(
-      `el manifiesto no registra el esquema ${expected.scheme}, que es el de la variante ${variant ?? 'por omisión'}`,
-      'los redirects de OAuth a ese esquema no tendrían quién los recoja',
-    )
+if (expected?.scheme) {
+  const manifest = fs.existsSync(MANIFEST) ? fs.readFileSync(MANIFEST, 'utf8') : ''
+  const schemes = Array.isArray(expected.scheme) ? expected.scheme : [expected.scheme]
+  for (const scheme of schemes) {
+    if (!manifest.includes('android:scheme="' + scheme + '"')) {
+      identityMismatch('el manifiesto no registra el esquema ' + scheme,
+        'el enlace o retorno de inicio de sesión no tendría quién lo recoja')
+    }
   }
 }
 
-if (fs.existsSync(APP_CONFIG) && !expected) {
-  warn(
+if ((directApk || fs.existsSync(APP_CONFIG)) && !expected) {
+  identityMismatch(
     'no se pudo evaluar app.config.ts',
     'con jiti instalado se comprobarían también el paquete y el esquema de la variante',
   )

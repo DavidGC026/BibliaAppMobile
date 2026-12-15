@@ -69,7 +69,10 @@ export function useGamesSession({ storage, storageKey, legacyKey, userId, loadCo
     const timer = setInterval(() => setToday(gameDay(Date.now() + clockOffset.current)), 30000)
     return () => { alive = false; mounted.current = false; clearInterval(timer) }
   }, [storage, storageKey, refresh])
-  useEffect(() => { if (persistence.ready && envelope && envelope.daily.date !== today) void refresh() }, [today, persistence.ready, refresh, envelope?.daily.date])
+  const dailyDate = envelope?.daily.date
+  useEffect(() => {
+    if (persistence.ready && dailyDate && dailyDate !== today) void refresh()
+  }, [today, persistence.ready, refresh, dailyDate])
   const changeOptions = (nextFilters: WordFilters, nextLevel: LevelChoice, nextChoices = choiceCount) => {
     setFilters(nextFilters); setLevelChoice(nextLevel); setChoiceCount(nextChoices)
     void storage.set(`${storageKey}-options`, JSON.stringify({ filters: nextFilters, level: nextLevel, choiceCount: nextChoices })).catch(() => {})
@@ -112,15 +115,16 @@ export function useGamesSession({ storage, storageKey, legacyKey, userId, loadCo
     discard(active.id)
     start(active.game, active.settings.mode, active.settings.review)
   }
+  const { dispatch, accountRef, now: serverNow } = persistence
   const onCheckpoint = useCallback((checkpoint: RoundCheckpoint) => {
     const round = activeRef.current
-    if (!round || round.id !== active?.id || persistence.accountRef.current.account.closedRounds[round.id]) return
+    if (!round || round.id !== active?.id || accountRef.current.account.closedRounds[round.id]) return
     const combined = { ...round.checkpoint, ...checkpoint }
     if (JSON.stringify(round.checkpoint) === JSON.stringify(combined)) return
-    const saved = { ...round, checkpoint: combined, updatedAt: persistence.now() }
+    const saved = { ...round, checkpoint: combined, updatedAt: serverNow() }
     activeRef.current = saved; setActive(saved)
-    persistence.dispatch({ id: operationId(), at: saved.updatedAt, type: "save", round: saved })
-  }, [active?.id, persistence.dispatch])
+    dispatch({ id: operationId(), at: saved.updatedAt, type: "save", round: saved })
+  }, [active?.id, accountRef, dispatch, serverNow])
   const onComplete = (result: GameResult) => {
     const round = activeRef.current
     if (!round) return

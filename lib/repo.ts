@@ -1,7 +1,11 @@
+import { accessDenied, repairCachedBible } from '@/lib/offline/verseRepair';
+import { mergeVerseFragments } from '@/lib/verseFragments';
 import * as api from '@/lib/api';
 import { getIsOnline } from '@/lib/network';
 import {
-  cacheBibleCatalog,
+  getBibleCatalog,
+  getBibleDownloadStatus,
+  listFavoriteVerses,
   cacheBooks,
   cacheChapterVerses,
   canCacheBible,
@@ -12,7 +16,8 @@ import {
   getLocalVerses,
   isBibleDownloaded,
   listLocalBibles,
-  searchLocalVerses,
+  normalizePassage,
+  searchCachedBible,
   type DownloadProgress,
 } from '@/lib/offline/bibleStore';
 import {
@@ -69,7 +74,7 @@ import {
 import { uploadEmbeddedNoteImages } from '@/lib/noteImageSync';
 import { syncAll } from '@/lib/sync';
 import { nowIso } from '@/lib/db';
-import type { BibleVersion, Book, CrossReference, HighlightItem, Notebook, NotebookNote, StrongEntry, Verse } from '@/lib/types';
+import type { Book, CrossReference, HighlightItem, Notebook, NotebookNote, StrongEntry, Verse } from '@/lib/types';
 
 export { downloadBible, deleteDownloadedBible, getDownloadedSize, listLocalBibles, isBibleDownloaded };
 export {
@@ -108,19 +113,12 @@ export async function initOffline() {
   await getDb();
 }
 
-export async function repoListBibles(): Promise<{ bibles: BibleVersion[]; defaultBibleId?: number | null }> {
-  if (getIsOnline()) {
-    try {
-      const res = await api.listBibles();
-      await cacheBibleCatalog(res.bibles);
-      return res;
-    } catch {
-      // fall through
-    }
-  }
-  const local = await listLocalBibles();
-  if (local.length === 0) throw new Error('Sin conexión y no hay versiones descargadas');
-  return { bibles: local.map(({ downloaded: _d, downloadedAt: _a, ...b }) => b) };
+export async function repoListBibles() {
+  return getBibleCatalog();
+}
+
+export async function repoListBiblesWithStatus() {
+  return getBibleDownloadStatus();
 }
 
 export async function repoListBooks(bibleId: number): Promise<{ books: Book[] }> {
@@ -128,9 +126,16 @@ export async function repoListBooks(bibleId: number): Promise<{ books: Book[] }>
     return { books: await getLocalBooks(bibleId) };
   }
   if (getIsOnline()) {
-    const res = await api.listBooks(bibleId);
-    await cacheBooks(bibleId, res.books);
-    return res;
+    try {
+      const res = await api.listBooks(bibleId);
+      await cacheBooks(bibleId, res.books);
+      return res;
+    } catch (error) {
+      if (accessDenied(error)) throw error;
+      const books = await getLocalBooks(bibleId);
+      if (!books.length) throw error;
+      return { books };
+    }
   }
   const books = await getLocalBooks(bibleId);
   if (books.length === 0) throw new Error('Descarga esta versión para leer sin conexión');
@@ -139,32 +144,51 @@ export async function repoListBooks(bibleId: number): Promise<{ books: Book[] }>
 
 export async function repoGetVerses(bibleId: number, bookId: number, chapter: number): Promise<{ verses: Verse[] }> {
   if (await isBibleDownloaded(bibleId)) {
+    if (getIsOnline()) await repairCachedBible(bibleId);
     const verses = await getLocalVerses(bibleId, bookId, chapter);
     if (verses.length > 0) return { verses };
   }
   if (getIsOnline()) {
-    const res = await api.getVerses(bibleId, bookId, chapter);
-    if (await canCacheBible(bibleId)) {
-      await cacheChapterVerses(bibleId, bookId, chapter, res.verses);
+    try {
+      const res = await api.getVerses(bibleId, bookId, chapter);
+      const verses = normalizePassage(res.verses, bookId, chapter);
+      if (await canCacheBible(bibleId)) {
+        await cacheChapterVerses(bibleId, bookId, chapter, verses).catch(() => {});
+      }
+      return { verses };
+    } catch (error) {
+      if (accessDenied(error)) throw error;
+      const verses = await getLocalVerses(bibleId, bookId, chapter);
+      if (!verses.length) throw error;
+      return { verses };
     }
-    return res;
   }
   const verses = await getLocalVerses(bibleId, bookId, chapter);
   if (verses.length === 0) throw new Error('Capítulo no disponible offline. Descarga la versión en Perfil → Descargas.');
   return { verses };
 }
 
-/** Prioriza el texto ya descargado localmente; si hay conexión y no hay Biblia offline, busca en el servidor. */
-export async function repoSearchVerses(bibleId: number, query: string): Promise<{ verses: Verse[]; isReference: boolean; source: 'local' | 'remote' }> {
-  if (await isBibleDownloaded(bibleId)) {
-    const verses = await searchLocalVerses(bibleId, query);
-    if (verses.length > 0) return { verses, isReference: false, source: 'local' };
+export async function repoSearchVerses(bibleId: number, query: string, selected = false) {
+  if (!bibleId) {
+    const catalog = await repoListBibles();
+    bibleId = catalog.defaultBibleId ?? catalog.bibles[0]?.bibleId;
+    if (!bibleId) throw new Error('No hay versiones disponibles.');
+  }
+  const local = await searchCachedBible(bibleId, query, selected);
+  if (local && (local.verses.length || local.isReference || !getIsOnline())) {
+    return { ...local, source: 'local' as const };
   }
   if (getIsOnline()) {
-    const res = await api.searchVerses(bibleId, query);
-    return { verses: res.verses, isReference: !!res.isReference, source: 'remote' };
+    try {
+      const res = await api.searchVerses(bibleId, query, selected);
+      const verses = mergeVerseFragments(res.verses);
+      return { ...res, verses, total: verses.length, bibleId: res.bibleId ?? bibleId, source: 'remote' as const };
+    } catch (error) {
+      if (!local || accessDenied(error)) throw error;
+      return { ...local, source: 'local' as const };
+    }
   }
-  return { verses: [], isReference: false, source: 'local' };
+  throw new Error('Descarga la versión para buscar sin conexión.');
 }
 
 export async function repoGetCrossReferences(
@@ -508,30 +532,7 @@ export async function repoListFavorites() {
       // fall through
     }
   }
-  const { getAll } = await import('@/lib/db');
-  const rows = await getAll<{
-    id: number;
-    server_id: number | null;
-    bible_id: number;
-    book_id: number;
-    book_name: string | null;
-    chapter: number;
-    verse: number;
-    verse_text: string | null;
-    created_at: string | null;
-  }>('SELECT * FROM favorites WHERE deleted = 0 ORDER BY created_at DESC');
-  return {
-    favorites: rows.map((r) => ({
-      id: r.server_id ?? r.id,
-      bible_id: r.bible_id,
-      book_id: r.book_id,
-      book_name: r.book_name ?? '',
-      chapter: r.chapter,
-      verse: r.verse,
-      verse_text: r.verse_text ?? '',
-      created_at: r.created_at ?? '',
-    })),
-  };
+  return { favorites: await listFavoriteVerses() };
 }
 
 export async function repoListRecentHighlights(limit = 3): Promise<{ highlights: HighlightItem[] }> {

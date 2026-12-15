@@ -129,5 +129,6 @@ export function useProgressPersistence({ storage, storageKey, legacyKey, userId,
     const pending = operation.type === "save" ? current.pending.filter(item => item.type !== "save" || item.round.id !== operation.round.id) : current.pending
     store({ version: 3, account: applyOperation(current.account, operation), pending: userId ? [...pending, operation] : [] })
   }, [store, userId])
-  return { account: journal.account, accountRef: reference, dispatch, ready, storageError, syncError, syncing, lastSync, pending: journal.pending.length, sync, now: () => Date.now() + clockOffset.current }
+  const now = useCallback(() => Date.now() + clockOffset.current, [])
+  return { account: journal.account, accountRef: reference, dispatch, ready, storageError, syncError, syncing, lastSync, pending: journal.pending.length, sync, now }
 }

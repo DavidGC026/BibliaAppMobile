@@ -106,3 +106,19 @@ test('Glob y minimatch: búsqueda de archivos, exclusiones y cancelación', asyn
     await assert.rejects(glob('**/*', { cwd: temp, signal: controller.signal }), { name: 'AbortError' });
   } finally { fs.rmSync(temp, { recursive: true, force: true }); }
 });
+
+test('El optimizador y el transformador de iconos resuelven clases y selectores anidados', () => {
+  const { parse, stringify } = require('css-what')
+  const { optimize } = require('svgo')
+  const { transform } = require('@svgr/core')
+  const query = 'svg > g.icon path[data-x="hi"]:not(.other)'
+  assert.equal(stringify(parse(query)), query)
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><style>.mark{fill:#123456}g>path{stroke:#abc}</style><g><path class="mark" d="M2 2h8v4z"/></g></svg>'
+  const result = optimize(svg).data
+  assert.match(result, /#123456/)
+  assert.match(result, /#abc/)
+  const native = transform.sync(svg, { plugins: ['@svgr/plugin-svgo', '@svgr/plugin-jsx'], native: true }, { componentName: 'Icon' })
+  assert.match(native, /<Path/)
+  assert.match(native, /#123456/)
+  assert.match(native, /#abc/)
+})

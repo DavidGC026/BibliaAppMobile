@@ -92,7 +92,9 @@ export default function BibleScreen() {
     }
   }, [params.bookId, params.chapter, params.verse, params.bibleId, params.mode]);
 
-  const openInReader = (bookId: number, chapter: number) => {
+  const openInReader = (bookId: number, chapter: number, bibleId?: number, verse?: number) => {
+    if (bibleId) setReaderBibleId(bibleId);
+    setReaderVerse(verse);
     setReaderTarget({ bookId, chapter });
     setMode('reader');
   };

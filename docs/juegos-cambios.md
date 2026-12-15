@@ -173,3 +173,7 @@ no modifica un reto diario que ya exista.
 
 La validación nativa cubre reglas, tipos, exportación y APK firmado; no se hizo
 una instalación de esta versión en un teléfono físico durante esta entrega.
+
+## 15 de diciembre de 2026 · Guardado de partidas
+
+El control de progreso usa una función de reloj estable y guarda los cambios con el estado de la cuenta activa. La actualización del reto depende del día publicado y el envío de una posición solo ocurre si cambió el contenido. Para comprobarlo, iniciar una partida, recargar, continuar en otro cliente y volver al primero. Deben coincidir pregunta, opciones, historial y puntos.
