@@ -1,3 +1,4 @@
+import { insertDocx } from '../wordFiles'
 import type { RibbonTab } from '../ribbonTypes'
 import { openTablePicker } from '../tablePicker'
 import { isBackgroundMode, toggleBackgroundMode } from '../backgroundMode'
@@ -31,6 +32,28 @@ export const insertTab: RibbonTab = {
           hint: 'Insertar una entrada Strong',
           wide: true,
           run: ({ post }) => post({ type: 'openDictionaryModal' }),
+        },
+      ],
+    },
+    {
+      label: 'Texto',
+      items: [
+        {
+          label: 'Word', hint: 'Añadir documento de Word al final de la nota', wide: true,
+          run: ({ editor, post }) => insertDocx(editor, post),
+        },
+        {
+          label: 'Enlace', icon: 'link', wide: true,
+          active: ({ editor }) => editor.isActive('link'),
+          run: ({ tools }) => tools('link'),
+        },
+        {
+          label: 'Fecha', wide: true,
+          run: ({ editor }) => editor.chain().focus().insertContent(new Date().toLocaleDateString('es-MX', { dateStyle: 'long' })).run(),
+        },
+        {
+          label: 'Separador', wide: true,
+          run: ({ editor }) => editor.chain().focus().setHorizontalRule().run(),
         },
       ],
     },

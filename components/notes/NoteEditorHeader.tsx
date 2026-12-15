@@ -1,4 +1,4 @@
-import { Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
+import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { SymbolView, type SymbolViewProps } from 'expo-symbols'
 import { useState } from 'react'
 
@@ -49,7 +49,7 @@ const STATUS_LABEL: Record<NoteSaveState, string> = {
   idle: '',
   dirty: 'Cambios pendientes',
   saving: 'Autoguardando…',
-  saved: 'Guardado automáticamente',
+  saved: 'Guardado',
   error: 'No se pudo guardar',
 }
 
@@ -153,7 +153,8 @@ export function NoteEditorHeader({
 
       <Modal visible={menuOpen} transparent animationType="fade" onRequestClose={() => setMenuOpen(false)}>
         <Pressable style={styles.menuBackdrop} onPress={() => setMenuOpen(false)}>
-          <View style={[styles.menu, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <ScrollView style={[styles.menu, { backgroundColor: colors.card, borderColor: colors.border }]}
+            keyboardShouldPersistTaps="handled">
             {menu.map((action) => (
               <Pressable
                 key={action.label}
@@ -179,7 +180,7 @@ export function NoteEditorHeader({
                 </Text>
               </Pressable>
             ))}
-          </View>
+          </ScrollView>
         </Pressable>
       </Modal>
     </View>
@@ -221,7 +222,9 @@ const styles = StyleSheet.create({
     paddingRight: 10,
   },
   menu: {
-    minWidth: 210,
+    maxHeight: '85%',
+    flexGrow: 0,
+    minWidth: 220,
     borderWidth: 1,
     borderRadius: 14,
     paddingVertical: 6,

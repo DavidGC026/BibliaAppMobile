@@ -1,5 +1,5 @@
 import { Node } from '@tiptap/core'
-import { rawElement } from '../rawElement'
+import { blockData, rawElement } from '../rawElement'
 
 /**
  * Entrada de diccionario Strong. Atomica, igual que el versiculo.
@@ -15,6 +15,7 @@ export const DictBlock = Node.create({
   addAttributes() {
     return {
       html: { default: '' },
+      data: { default: null, rendered: false, parseHTML: blockData },
       strong: { default: null },
     }
   },
@@ -32,7 +33,7 @@ export const DictBlock = Node.create({
   },
 
   renderHTML({ node }) {
-    const attrs: Record<string, string> = { class: 'biblia-dict-entry' }
+    const attrs: Record<string, string> = { class: 'biblia-dict-entry', ...node.attrs.data }
     if (node.attrs.strong) attrs['data-strong'] = String(node.attrs.strong)
     return rawElement('aside', attrs, String(node.attrs.html ?? ''))
   },

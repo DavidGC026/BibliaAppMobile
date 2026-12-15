@@ -1,3 +1,4 @@
+import { taskCss } from './taskCss'
 import { AppColors } from '@/constants/Colors'
 import { getNoteBlockCss } from '@/lib/noteEditorBlocks'
 import { getNoteTableCss } from '@/lib/noteEditorTable'
@@ -75,6 +76,13 @@ export function getNoteDocumentCss(
     /* ── Typography Niceness ──────────────────────────── */
     ul, ol { padding-left: 24px; margin: 6px 0; }
     li { margin: 3px 0; }
+    ${taskCss(colors.primary)}
+    #editor h3 { font-size: 1.13em; line-height: 1.4; margin: 0.6em 0 0.3em; }
+    #editor hr { border: 0; border-top: 1px solid ${colors.border}; margin: 18px 0; }
+    #editor pre { padding: 10px; white-space: pre-wrap; background: ${colors.cardMuted}; border-radius: 8px; }
+    .tableWrapper { overflow-x: auto; touch-action: pan-x pan-y; }
+    #editor:has(.tableWrapper) { touch-action: pan-x pan-y; }
+
 
     table {
       border-collapse: collapse;

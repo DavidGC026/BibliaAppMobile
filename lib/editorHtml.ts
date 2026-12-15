@@ -71,7 +71,7 @@ function readOnlyPage(documentCss: string, content: string): string {
 </head>
 <body>
   <div id="editor-wrapper">
-    <div id="editor">${content || ''}</div>
+    <div id="editor"></div>
   </div>
 
   ${getNoteTableOverlayHtml()}
@@ -80,6 +80,25 @@ function readOnlyPage(documentCss: string, content: string): string {
     (function() {
       var editor = document.getElementById('editor');
       var isReadOnly = true;
+      var fragment = document.createElement('template');
+      fragment.innerHTML = ${escapeForScript(JSON.stringify(content || ''))};
+      fragment.content.querySelectorAll('script,style,link,base,meta,object,embed,iframe,svg,form').forEach(function (el) { el.remove(); });
+      fragment.content.querySelectorAll('*').forEach(function (el) {
+        Array.from(el.attributes).forEach(function (attr) {
+          if (/^on/i.test(attr.name)) el.removeAttribute(attr.name);
+        });
+      });
+      editor.appendChild(fragment.content);
+      editor.addEventListener('click', function (event) {
+        var link = event.target.closest('a');
+        if (!link) return;
+        event.preventDefault();
+        if (event.isTrusted && window.ReactNativeWebView) window.ReactNativeWebView.postMessage(link.getAttribute('href') || '');
+      });
+      editor.querySelectorAll('li[data-type="taskItem"] input').forEach(function (box) {
+        box.checked = box.closest('li').getAttribute('data-checked') === 'true';
+        box.disabled = true;
+      });
       ${getNoteTableScript()}
       wrapTablesForReadOnly();
     })();

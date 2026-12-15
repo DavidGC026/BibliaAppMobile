@@ -7,6 +7,11 @@
  * bundle y evita volver a glifos Unicode dependientes de la fuente del móvil.
  */
 const ICON_PATHS = {
+  tasks: '<rect x="3" y="4" height="16" width="18" rx="3"/><path d="m7 12 3 3 7-7"/>',
+  focus: '<path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5M8 12h8"/>',
+  link: '<path d="m9 15 6-6M7 10l-2 2a5 5 0 0 0 7 7l2-2M10 7l2-2a5 5 0 0 1 7 7l-2 2"/>',
+  search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/>',
+  clear: '<path d="M4 6h12M10 6 6 19m5-6 7 7m-7 0 7-7"/>',
   undo: '<path d="M9 7 4 12l5 5"/><path d="M4 12h9a6 6 0 0 1 6 6"/>',
   redo: '<path d="m15 7 5 5-5 5"/><path d="M20 12h-9a6 6 0 0 0-6 6"/>',
   type: '<path d="M4 6V4h16v2"/><path d="M12 4v16"/><path d="M8 20h8"/>',

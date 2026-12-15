@@ -1,11 +1,11 @@
-import { Stack, router, useLocalSearchParams, useNavigation } from 'expo-router';
+import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
   Keyboard,
   Platform,
-  ScrollView,
+  Text,
   StyleSheet,
   View,
 } from 'react-native';
@@ -23,7 +23,6 @@ import { NoteContent } from '@/components/NoteContent';
 import {
   NoteEditorHeader,
   type NoteEditorMenuAction,
-  type NoteSaveState,
 } from '@/components/notes/NoteEditorHeader';
 import { NoteEditorTour } from '@/components/notes/NoteEditorTour';
 import { useNetwork } from '@/context/NetworkContext';
@@ -33,8 +32,12 @@ import * as repo from '@/lib/repo';
 import { formatDictionaryInsertion } from '@/lib/dictionaryInsert';
 import { getEditorHtml } from '@/lib/editorHtml';
 import { deleteNoteFont, getDownloadedFonts, getNoteFont, saveNoteFont } from '@/lib/fontManager';
-import { countNoteWords, noteHtmlToPlainText } from '@/lib/notebookCovers';
-import { exportNoteAsPdf } from '@/lib/noteExport';
+import { countNoteWords, noteTextForShare } from '@/lib/notebookCovers';
+import { noteTemplates } from '@/lib/note-workspace';
+import { convertMarkdownToHtml } from '@/lib/noteMarkup';
+import { displayNoteTitle, type Snapshot } from '@/lib/noteWriter';
+import { useNotePersistence } from '@/hooks/useNotePersistence';
+import { exportNoteAsPdf, shareWordFile } from '@/lib/noteExport';
 import { isNoteTourSeen, markNoteTourSeen } from '@/lib/noteTourState';
 import { shareNote } from '@/lib/share';
 import type { StrongEntry } from '@/lib/types';
@@ -54,24 +57,16 @@ const DEFAULT_COLORS = [
   '#EC4899',
 ];
 
-function noteHasText(html: string) {
-  return html.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim().length > 0;
-}
-
 export default function NoteEditorScreen() {
   const colors = useThemeColors();
-  const navigation = useNavigation();
   const { isOnline } = useNetwork();
-  const { noteId, notebookId } = useLocalSearchParams<{ noteId: string; notebookId?: string }>();
+  const { noteId, notebookId, template } = useLocalSearchParams<{ noteId: string; notebookId?: string; template?: string }>();
   const isNew = noteId === 'new';
   const parsedNotebookId = notebookId ? Number(notebookId) : NaN;
 
-  const [title, setTitle] = useState('');
-  const [content, setContent] = useState('');
-  const [loading, setLoading] = useState(!isNew);
-  const [saving, setSaving] = useState(false);
-  const [saveFlash, setSaveFlash] = useState(false);
-  const [saveFailed, setSaveFailed] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [exporting, setExporting] = useState(false);
+  const [loadError, setLoadError] = useState('');
   const [preview, setPreview] = useState(false);
   const [verseModalOpen, setVerseModalOpen] = useState(false);
   const [dictionaryModalOpen, setDictionaryModalOpen] = useState(false);
@@ -98,25 +93,21 @@ export default function NoteEditorScreen() {
   const webViewRef = useRef<WebView>(null);
   const screenRef = useRef<View>(null);
   const contentAreaRef = useRef<View>(null);
-  const initialContentRef = useRef<string>('');
-  const initialTitleRef = useRef('');
   const initialHtmlRef = useRef<string | null>(null);
-  const saveFallbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const prevKeyboardHeightRef = useRef(0);
-  const saveHtmlPendingRef = useRef(false);
-  const commitSaveRef = useRef(false);
-  const leaveAfterSaveRef = useRef<Parameters<typeof navigation.dispatch>[0] | null>(null);
-  const autoLeavingRef = useRef(false);
-  // Id real de una nota nueva tras el primer autoguardado: los siguientes
-  // guardados deben actualizarla, no crear otra.
-  const createdIdRef = useRef<number | null>(null);
-  const saveFlashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  // ── Helper: send action to WebView via injectJavaScript ──
-  const sendToEditor = (action: Record<string, any>) => {
-    const js = `window.handleAction(${JSON.stringify(JSON.stringify(action))});true;`;
+  const sendToEditor = useCallback((action: Record<string, unknown>) => {
+    const js = `window.handleAction&&window.handleAction(${JSON.stringify(JSON.stringify(action))});true;`;
     webViewRef.current?.injectJavaScript(js);
-  };
+  }, []);
+
+  const { initialize, handleMessage, snapshot, change, realId, read, save, remove, saveState, locked } = useNotePersistence({
+    id: isNew ? null : Number(noteId),
+    notebookId: parsedNotebookId,
+    activeFont,
+    mounted: fontsLoaded && !loading && !loadError,
+    send: sendToEditor,
+  });
+  const { title, html: content } = snapshot;
 
   /**
    * Comprueba que el relleno de abajo llegó de verdad a la maqueta, y le pasa a
@@ -165,7 +156,7 @@ export default function NoteEditorScreen() {
   // El tutorial se ofrece una vez, con la nota ya cargada para no salir encima
   // del indicador de carga.
   useEffect(() => {
-    if (loading || !fontsLoaded) return;
+    if (loading || !fontsLoaded || loadError) return;
     let alive = true;
     isNoteTourSeen().then((seen) => {
       if (alive && !seen) setTourOpen(true);
@@ -173,7 +164,7 @@ export default function NoteEditorScreen() {
     return () => {
       alive = false;
     };
-  }, [loading, fontsLoaded]);
+  }, [loading, fontsLoaded, loadError]);
 
   const closeTour = () => {
     setTourOpen(false);
@@ -221,36 +212,33 @@ export default function NoteEditorScreen() {
       .finally(() => setFontsLoaded(true));
   }, [loadFontsBase64]);
 
-  // ── Load note details if editing ──
   useEffect(() => {
-    if (isNew) {
-      initialContentRef.current = '';
-      initialTitleRef.current = '';
-      return;
-    }
-    const id = Number(noteId);
-    if (Number.isNaN(id)) return;
-    setLoading(true);
-    repo
-      .repoGetNotebookNote(id)
-      .then(async ({ note }) => {
-        setTitle(note.title);
-        setContent(note.content);
-        initialContentRef.current = note.content;
-        initialTitleRef.current = note.title;
-        // Restaurar la fuente elegida para esta nota antes de montar el editor
-        setActiveFont(await getNoteFont(id));
-      })
-      .catch((err) => Alert.alert('Error', err instanceof Error ? err.message : 'No se pudo cargar'))
-      .finally(() => setLoading(false));
-  }, [isNew, noteId]);
+    let active = true;
+    const load = async () => {
+      if (isNew) {
+        const preset = noteTemplates.find(item => item.id === template);
+        initialize({ title: preset?.title ?? '', html: preset?.html ?? '' });
+        return;
+      }
+      const id = Number(noteId);
+      if (!Number.isSafeInteger(id) || !id) throw new Error('Nota no válida.');
+      const { note } = await repo.repoGetNotebookNote(id);
+      const font = await getNoteFont(id).catch(() => 'Default');
+      if (!active) return;
+      initialize({ title: note.title, html: note.content });
+      setActiveFont(font);
+    };
+    void load().catch(error => {
+      if (active) setLoadError(error instanceof Error ? error.message : 'No se pudo cargar la nota.');
+    }).finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [isNew, noteId, template, initialize]);
 
   // ── Font selection handler (called from FontSelectorModal) ──
   const handleSetFont = async (fontName: string) => {
     setActiveFont(fontName);
     // Persistir de inmediato: cambiar solo la fuente no altera el HTML
     // guardado, así que no pasa por el flujo de guardado de contenido.
-    const realId = isNew ? createdIdRef.current : Number(noteId);
     if (realId != null && !Number.isNaN(realId)) {
       void saveNoteFont(realId, fontName);
     }
@@ -283,117 +271,6 @@ export default function NoteEditorScreen() {
     sendToEditor({ type: 'insertDictionary', value: formatDictionaryInsertion(entry) });
     setDictionaryModalOpen(false);
   };
-
-  const hasUnsavedChanges = useCallback(() => {
-    const trimmedTitle = title.trim();
-    const trimmedInitialTitle = initialTitleRef.current.trim();
-    const hasContent = noteHasText(content);
-    if (isNew && createdIdRef.current == null) {
-      return trimmedTitle.length > 0 || hasContent;
-    }
-    return trimmedTitle !== trimmedInitialTitle || content !== initialContentRef.current;
-  }, [content, isNew, title]);
-
-  const persistNote = useCallback(
-    async (
-      htmlContent: string,
-      options: { navigateBack?: boolean; silent?: boolean; showErrors?: boolean } = {},
-    ): Promise<boolean> => {
-      const { navigateBack = false, silent = false, showErrors = true } = options;
-      if (commitSaveRef.current) return false;
-
-      const trimmedTitle = title.trim();
-      if (!silent && !trimmedTitle) {
-        Alert.alert('Título requerido', 'Escribe un título para la nota.');
-        return false;
-      }
-      if (silent && isNew && createdIdRef.current == null && !trimmedTitle && !noteHasText(htmlContent)) {
-        return true;
-      }
-
-      commitSaveRef.current = true;
-      setSaving(true);
-      try {
-        const finalTitle = trimmedTitle || 'Sin título';
-        if (isNew && createdIdRef.current == null) {
-          if (Number.isNaN(parsedNotebookId)) throw new Error('Cuaderno no válido');
-          const created = await repo.repoCreateNotebookNote(parsedNotebookId, finalTitle, htmlContent);
-          createdIdRef.current = created.id;
-          // La fuente elegida antes del primer guardado aún no tenía id de nota
-          if (activeFont !== 'Default') void saveNoteFont(created.id, activeFont);
-        } else {
-          const id = isNew ? createdIdRef.current! : Number(noteId);
-          await repo.repoUpdateNotebookNote(id, finalTitle, htmlContent);
-        }
-        initialContentRef.current = htmlContent;
-        // Se guarda el título tal cual lo escribió el usuario (no 'Sin título')
-        // para que la comparación de cambios pendientes sea estable.
-        initialTitleRef.current = trimmedTitle;
-        setSaveFailed(false);
-        setSaveFlash(true);
-        if (saveFlashTimerRef.current) clearTimeout(saveFlashTimerRef.current);
-        saveFlashTimerRef.current = setTimeout(() => setSaveFlash(false), 2000);
-        if (!silent && !isOnline) {
-          Alert.alert(
-            'Guardado offline',
-            'La nota quedó guardada en el dispositivo. Se sincronizará cuando vuelvas a tener conexión.',
-          );
-        }
-        if (navigateBack) router.back();
-        return true;
-      } catch (err) {
-        setSaveFailed(true);
-        if (!showErrors) {
-          // Autoguardado: fallar en silencio, se reintenta en el próximo ciclo.
-        } else if (silent) {
-          Alert.alert(
-            'No se pudo guardar',
-            err instanceof Error ? err.message : 'Revisa tu conexión e inténtalo de nuevo.',
-          );
-        } else {
-          Alert.alert('Error', err instanceof Error ? err.message : 'No se pudo guardar');
-        }
-        return false;
-      } finally {
-        commitSaveRef.current = false;
-        setSaving(false);
-      }
-    },
-    [activeFont, isNew, isOnline, noteId, parsedNotebookId, title],
-  );
-
-  const requestEditorHtml = useCallback(
-    (onHtml: (html: string) => void) => {
-      if (preview) {
-        onHtml(content);
-        return;
-      }
-      saveHtmlPendingRef.current = true;
-      sendToEditor({ type: 'getHtml' });
-      if (saveFallbackTimerRef.current) clearTimeout(saveFallbackTimerRef.current);
-      saveFallbackTimerRef.current = setTimeout(() => {
-        if (!saveHtmlPendingRef.current) return;
-        saveHtmlPendingRef.current = false;
-        onHtml(content);
-      }, 5000);
-    },
-    [content, preview],
-  );
-
-  const finishPendingLeave = useCallback(
-    async (html: string) => {
-      const leaveAction = leaveAfterSaveRef.current;
-      leaveAfterSaveRef.current = null;
-      autoLeavingRef.current = false;
-      if (!leaveAction) return;
-
-      const saved = await persistNote(html, { silent: true });
-      if (saved) {
-        navigation.dispatch(leaveAction);
-      }
-    },
-    [navigation, persistNote],
-  );
 
   const handleImagePick = async () => {
     try {
@@ -453,19 +330,25 @@ export default function NoteEditorScreen() {
   const onWebViewMessage = (event: any) => {
     try {
       const data = JSON.parse(event.nativeEvent.data);
-      if (data.type === 'onChange') {
-        setContent(data.html);
-      } else if (data.type === 'getHtmlResponse') {
-        saveHtmlPendingRef.current = false;
-        if (saveFallbackTimerRef.current) {
-          clearTimeout(saveFallbackTimerRef.current);
-          saveFallbackTimerRef.current = null;
-        }
-        if (leaveAfterSaveRef.current) {
-          void finishPendingLeave(data.html);
-        } else {
-          void persistNote(data.html, { navigateBack: true });
-        }
+      if (['onChange', 'getHtmlResponse', 'editorReady'].includes(data.type)) {
+        handleMessage(data);
+      } else if (data.type === 'saveNote') {
+        void save();
+      } else if (data.type === 'wordFile' && exporting) {
+        setExporting(false);
+        const share = () => void shareWordFile(data.title, data.base64).catch(error =>
+          Alert.alert('No se pudo compartir', error instanceof Error ? error.message : 'Inténtalo de nuevo.'));
+        if (data.warnings?.length) {
+          Alert.alert('Documento de Word', data.warnings.join('\n'), [
+            { text: 'Cancelar', style: 'cancel' }, { text: 'Compartir', onPress: share },
+          ]);
+        } else share();
+      } else if (data.type === 'wordImported') {
+        if (!title && data.title) change({ title: data.title });
+        Alert.alert('Documento añadido', data.warnings?.join('\n') || 'Se agregó al final de la nota. Puedes deshacer la inserción.');
+      } else if (data.type === 'wordError') {
+        setExporting(false);
+        Alert.alert('Documento de Word', data.message);
       } else if (data.type === 'openFontModal') {
         setFontModalOpen(true);
       } else if (data.type === 'openVerseModal') {
@@ -480,81 +363,87 @@ export default function NoteEditorScreen() {
     }
   };
 
-  const save = () => {
-    requestEditorHtml((html) => {
-      void persistNote(html, { navigateBack: true });
-    });
+  const withSnapshot = async (fn: (value: Snapshot) => Promise<void> | void) => {
+    try {
+      await fn(await read());
+    } catch (error) {
+      Alert.alert('No se pudo completar', error instanceof Error ? error.message : 'Inténtalo de nuevo.');
+    }
   };
 
-  // ponytail: auto-save on back/swipe only; no debounced save while typing
-  useEffect(() => {
-    const unsubscribe = navigation.addListener('beforeRemove', (e) => {
-      if (autoLeavingRef.current || !hasUnsavedChanges() || commitSaveRef.current) return;
-
-      e.preventDefault();
-      autoLeavingRef.current = true;
-      leaveAfterSaveRef.current = e.data.action;
-      requestEditorHtml((html) => {
-        void finishPendingLeave(html);
-      });
-    });
-    return unsubscribe;
-  }, [finishPendingLeave, hasUnsavedChanges, navigation, requestEditorHtml]);
-
-  // Autoguardado: tras 4s sin teclear se persiste en silencio, así la nota
-  // sobrevive aunque Android mate la app o se cierre sin pasar por "atrás".
-  useEffect(() => {
-    if (loading || !hasUnsavedChanges()) return;
-    const timer = setTimeout(() => {
-      if (commitSaveRef.current || autoLeavingRef.current) return;
-      void persistNote(content, { silent: true, showErrors: false });
-    }, 4000);
-    return () => clearTimeout(timer);
-  }, [content, title, loading, hasUnsavedChanges, persistNote]);
-
-  useEffect(() => {
-    return () => {
-      if (saveFlashTimerRef.current) clearTimeout(saveFlashTimerRef.current);
-    };
-  }, []);
-
   const togglePreview = () => {
-    if (!preview) Keyboard.dismiss();
-    setPreview((p) => !p);
+    if (preview) setPreview(false);
+    else {
+      Keyboard.dismiss();
+      void withSnapshot(() => setPreview(true));
+    }
   };
 
   const words = countNoteWords(content);
-  const saveState: NoteSaveState = saving
-    ? 'saving'
-    : saveFailed
-      ? 'error'
-      : saveFlash
-        ? 'saved'
-        : hasUnsavedChanges()
-          ? 'dirty'
-          : 'idle';
-
-  const remove = () => {
-    if (isNew) return;
+  const confirmRemove = () => {
     Alert.alert('Eliminar nota', '¿Seguro que quieres eliminar esta nota?', [
       { text: 'Cancelar', style: 'cancel' },
       {
         text: 'Eliminar',
         style: 'destructive',
-        onPress: async () => {
-          try {
-            await repo.repoDeleteNotebookNote(Number(noteId));
-            void deleteNoteFont(Number(noteId));
-            router.back();
-          } catch (err) {
-            Alert.alert('Error', err instanceof Error ? err.message : 'No se pudo eliminar');
-          }
-        },
+        onPress: () => void remove(async id => {
+          await repo.repoDeleteNotebookNote(id);
+          void deleteNoteFont(id);
+        }),
       },
     ]);
   };
 
+  const openTool = (value: 'search' | 'outline' | 'focus') => {
+    setPreview(false);
+    sendToEditor({ type: 'openTool', value });
+  };
+
+  useEffect(() => {
+    if (!exporting) return;
+    const timer = setTimeout(() => {
+      setExporting(false);
+      Alert.alert('No se pudo exportar', 'El editor tardó en responder. Inténtalo de nuevo.');
+    }, 60000);
+    return () => clearTimeout(timer);
+  }, [exporting]);
+
   const menuActions: NoteEditorMenuAction[] = [
+    {
+      label: 'Buscar y reemplazar',
+      icon: { ios: 'magnifyingglass', android: 'search', web: 'search' },
+      onPress: () => openTool('search'),
+    },
+    {
+      label: 'Índice de la nota',
+      icon: { ios: 'list.bullet', android: 'list', web: 'list' },
+      onPress: () => openTool('outline'),
+    },
+    {
+      label: 'Modo concentración',
+      icon: { ios: 'viewfinder', android: 'fullscreen', web: 'fullscreen' },
+      onPress: () => openTool('focus'),
+    },
+    {
+      label: 'Compartir como texto',
+      icon: { ios: 'square.and.arrow.up', android: 'share', web: 'share' },
+      onPress: () => void withSnapshot(value => shareNote({ title: displayNoteTitle(value), body: noteTextForShare(value.html) })),
+    },
+    {
+      label: 'Exportar como PDF',
+      icon: { ios: 'doc.richtext', android: 'picture_as_pdf', web: 'picture_as_pdf' },
+      onPress: () => void withSnapshot(value =>
+        exportNoteAsPdf({ title: displayNoteTitle(value), contentHtml: convertMarkdownToHtml(value.html) })),
+    },
+    {
+      label: exporting ? 'Preparando Word…' : 'Exportar a Word (.docx)',
+      icon: { ios: 'doc.text', android: 'description', web: 'description' },
+      onPress: () => {
+        if (exporting) return;
+        setExporting(true);
+        sendToEditor({ type: 'exportWord', value: title.trim() });
+      },
+    },
     {
       label: 'Cómo funciona el editor',
       icon: { ios: 'questionmark.circle', android: 'help_outline', web: 'help_outline' },
@@ -563,33 +452,19 @@ export default function NoteEditorScreen() {
         setTourOpen(true);
       },
     },
-    {
-      label: 'Compartir como texto',
-      icon: { ios: 'square.and.arrow.up', android: 'share', web: 'share' },
-      onPress: () => void shareNote({ title, body: noteHtmlToPlainText(content) }),
-    },
-    {
-      label: 'Exportar como PDF',
-      icon: { ios: 'doc.richtext', android: 'picture_as_pdf', web: 'picture_as_pdf' },
-      onPress: async () => {
-        try {
-          await exportNoteAsPdf({ title, contentHtml: content });
-        } catch {
-          Alert.alert('Error', 'No se pudo generar el PDF.');
-        }
-      },
-    },
-    ...(isNew
-      ? []
-      : ([
-          {
-            label: 'Eliminar nota',
-            icon: { ios: 'trash', android: 'delete', web: 'delete' },
-            danger: true,
-            onPress: remove,
-          },
-        ] as NoteEditorMenuAction[])),
   ];
+  if (realId !== null) menuActions.push({
+    label: 'Eliminar nota',
+    icon: { ios: 'trash', android: 'delete', web: 'delete' },
+    danger: true,
+    onPress: confirmRemove,
+  });
+
+  if (loadError) {
+    return <View style={[styles.center, { backgroundColor: colors.background }]}>
+      <Text style={{ color: colors.danger }}>{loadError}</Text>
+    </View>;
+  }
 
   // ── Loading guard ──
   if (loading || !fontsLoaded) {
@@ -604,7 +479,7 @@ export default function NoteEditorScreen() {
   if (!initialHtmlRef.current) {
     initialHtmlRef.current = getEditorHtml(
       colors,
-      initialContentRef.current,
+      convertMarkdownToHtml(content),
       activeFont,
       base64Fonts,
       false,
@@ -620,6 +495,7 @@ export default function NoteEditorScreen() {
 
       <View
         ref={screenRef}
+        pointerEvents={locked ? 'none' : 'auto'}
         style={{
           flex: 1,
           backgroundColor: colors.background,
@@ -630,9 +506,9 @@ export default function NoteEditorScreen() {
       >
         <NoteEditorHeader
           title={title}
-          onChangeTitle={setTitle}
+          onChangeTitle={title => change({ title })}
           onBack={() => router.back()}
-          onSave={save}
+          onSave={() => void save()}
           saveState={saveState}
           words={words}
           preview={preview}
@@ -652,6 +528,7 @@ export default function NoteEditorScreen() {
             originWhitelist={['*']}
             source={{ html: initialHtmlRef.current! }}
             onMessage={onWebViewMessage}
+            onShouldStartLoadWithRequest={request => request.url === 'about:blank'}
             style={StyleSheet.absoluteFill}
             pointerEvents={preview ? 'none' : 'auto'}
             keyboardDisplayRequiresUserAction={false}
@@ -662,11 +539,11 @@ export default function NoteEditorScreen() {
           />
 
           {preview ? (
-            <ScrollView style={[styles.previewContainer, { backgroundColor: colors.background }]}>
+            <View style={[styles.previewContainer, { backgroundColor: colors.background }]}>
               <View style={[styles.previewBox, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                <NoteContent content={content || 'Sin contenido'} font={activeFont} />
+                <NoteContent content={content || 'Sin contenido'} font={activeFont} base64Fonts={base64Fonts} />
               </View>
-            </ScrollView>
+            </View>
           ) : null}
         </View>
       </View>
@@ -710,7 +587,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: 16,
     padding: 16,
-    minHeight: 280,
+    flex: 1,
     marginBottom: 20,
   },
 });

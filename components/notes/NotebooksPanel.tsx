@@ -1,11 +1,12 @@
-import { router } from 'expo-router';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
   FlatList,
   Pressable,
   RefreshControl,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -19,8 +20,17 @@ import { Button } from '@/components/ui/Button';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { useContentPadding } from '@/hooks/useContentPadding';
 import * as repo from '@/lib/repo';
-import { countNoteWords } from '@/lib/notebookCovers';
-import type { Notebook, NotebookNote } from '@/lib/types';
+import { NoteCreation } from './NoteCreation';
+import { NotePreviewRow } from './NotePreviewRow';
+import { filterNotes, type NoteFilter, type NotePreview } from '@/lib/noteLibrary';
+import { normalizeSearch } from '@/lib/note-workspace';
+import type { Notebook } from '@/lib/types';
+
+type LibraryTab = NoteFilter | 'books';
+type LibraryRow = { note: NotePreview } | { books: Notebook[] };
+const libraryTabs: [LibraryTab, string][] = [
+  ['all', 'Recientes'], ['books', 'Libretas'], ['pinned', 'Fijadas'], ['pending', 'Pendientes'],
+];
 
 type NotebookSummary = {
   noteCount: number;
@@ -41,10 +51,12 @@ function formatNotebookDate(iso: string | null) {
 }
 
 export function NotebooksPanel() {
-  const { colors, typography, radius, shadow } = useAppTheme();
+  const { colors, radius, shadow } = useAppTheme();
   const contentPadding = useContentPadding();
   const [notebooks, setNotebooks] = useState<Notebook[]>([]);
-  const [summaries, setSummaries] = useState<Record<number, NotebookSummary>>({});
+  const [notes, setNotes] = useState<NotePreview[]>([]);
+  const [tab, setTab] = useState<LibraryTab>('all');
+  const request = useRef(0);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -54,31 +66,30 @@ export function NotebooksPanel() {
   const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState('');
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (cachedFirst = false) => {
+    const current = ++request.current;
+    const update = async (cached: boolean) => {
+      const data = await repo.repoNoteLibrary(cached);
+      if (request.current !== current || (cached && !data.notebooks.length)) return;
+      setNotebooks(data.notebooks);
+      setNotes(data.notes);
+      setLoading(false);
+    };
+    setError(null);
     try {
-      setError(null);
-      const { notebooks: list } = await repo.repoListNotebooks();
-      setNotebooks(list);
-      const details = await Promise.all(
-        list.map(async (notebook) => {
-          try {
-            const { notes } = await repo.repoListNotebookNotes(notebook.id);
-            return [notebook.id, summarizeNotes(notes)] as const;
-          } catch {
-            return [notebook.id, { noteCount: 0, wordCount: 0, updatedAt: null }] as const;
-          }
-        }),
-      );
-      setSummaries(Object.fromEntries(details));
+      if (cachedFirst) await update(true);
+      if (current === request.current) await update(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Error al cargar cuadernos');
+      if (current === request.current) setError(err instanceof Error ? err.message : 'Error al cargar las notas');
+    } finally {
+      if (current === request.current) setLoading(false);
     }
   }, []);
 
-  useEffect(() => {
-    setLoading(true);
-    load().finally(() => setLoading(false));
-  }, [load]);
+  useFocusEffect(useCallback(() => {
+    void load(true);
+    return () => { request.current++; };
+  }, [load]));
 
   const openCreate = () => {
     setModalMode('create');
@@ -99,8 +110,12 @@ export function NotebooksPanel() {
         text: 'Eliminar',
         style: 'destructive',
         onPress: async () => {
-          await repo.repoDeleteNotebook(notebook.id);
-          await load();
+          try {
+            await repo.repoDeleteNotebook(notebook.id);
+            await load();
+          } catch {
+            Alert.alert('Error', 'No se pudo eliminar la libreta.');
+          }
         },
       },
     ]);
@@ -111,6 +126,8 @@ export function NotebooksPanel() {
     try {
       if (modalMode === 'create') {
         await repo.repoCreateNotebook(name, coverImage);
+        setSearch('');
+        setTab('books');
       } else if (editingNotebook) {
         await repo.repoUpdateNotebook(editingNotebook.id, name, coverImage);
       }
@@ -123,36 +140,37 @@ export function NotebooksPanel() {
     }
   };
 
-  const filteredNotebooks = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    const sorted = [...notebooks].sort((a, b) => {
+  const summaries = useMemo(() => {
+    const result: Record<number, NotebookSummary> = {};
+    for (const note of notes) {
+      const summary = result[note.notebookId] ??= { noteCount: 0, wordCount: 0, updatedAt: note.updatedAt };
+      summary.noteCount++;
+      summary.wordCount += note.words;
+    }
+    return result;
+  }, [notes]);
+
+  const rows = useMemo<LibraryRow[]>(() => {
+    if (tab !== 'books') return filterNotes(notes, search, tab).map(note => ({ note }));
+    const term = normalizeSearch(search);
+    const books = notebooks.filter(book => normalizeSearch(book.name).includes(term)).sort((a, b) => {
       const aTime = summaries[a.id]?.updatedAt ?? a.createdAt;
       const bTime = summaries[b.id]?.updatedAt ?? b.createdAt;
       return new Date(bTime).getTime() - new Date(aTime).getTime();
     });
-    if (!q) return sorted;
-    return sorted.filter((notebook) => notebook.name.toLowerCase().includes(q));
-  }, [notebooks, search, summaries]);
-
-  const totalNotes = useMemo(
-    () => Object.values(summaries).reduce((sum, item) => sum + item.noteCount, 0),
-    [summaries],
-  );
-
-  const totalWords = useMemo(
-    () => Object.values(summaries).reduce((sum, item) => sum + item.wordCount, 0),
-    [summaries],
-  );
+    const pairs: LibraryRow[] = [];
+    for (let i = 0; i < books.length; i += 2) pairs.push({ books: books.slice(i, i + 2) });
+    return pairs;
+  }, [notebooks, notes, search, summaries, tab]);
 
   return (
     <>
       <FlatList
         style={{ flex: 1 }}
         contentContainerStyle={[styles.list, { paddingBottom: contentPadding }]}
-        data={filteredNotebooks}
-        numColumns={2}
-        keyExtractor={(item) => String(item.id)}
-        columnWrapperStyle={styles.gridRow}
+        data={rows}
+        keyboardShouldPersistTaps="handled"
+        keyExtractor={item => 'note' in item ? 'n' + item.note.id : 'b' + item.books[0].id}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -166,40 +184,43 @@ export function NotebooksPanel() {
         }
         ListHeaderComponent={
           <View style={styles.header}>
-            <View style={[styles.commandPanel, shadow.sm, { backgroundColor: colors.card, borderColor: colors.border, borderRadius: radius.xl }]}>
-              <View style={{ flex: 1 }}>
-                <Text style={[typography.h2, { color: colors.text }]}>Biblioteca de trabajo</Text>
-                <Text style={{ color: colors.textMuted, fontSize: 13, lineHeight: 19 }}>
-                  Libretas activas, apuntes recientes y material de estudio en un solo lugar.
-                </Text>
-              </View>
-              <Button label="Nueva libreta" onPress={openCreate} style={styles.createBtn} />
-            </View>
-
-            <View style={styles.statsRow}>
-              <View style={[styles.statPill, { backgroundColor: colors.cardMuted, borderColor: colors.border }]}>
-                <Text style={[styles.statValue, { color: colors.text }]}>{notebooks.length}</Text>
-                <Text style={[styles.statLabel, { color: colors.textMuted }]}>Libretas</Text>
-              </View>
-              <View style={[styles.statPill, { backgroundColor: colors.cardMuted, borderColor: colors.border }]}>
-                <Text style={[styles.statValue, { color: colors.text }]}>{totalNotes}</Text>
-                <Text style={[styles.statLabel, { color: colors.textMuted }]}>Notas</Text>
-              </View>
-              <View style={[styles.statPill, { backgroundColor: colors.cardMuted, borderColor: colors.border }]}>
-                <Text style={[styles.statValue, { color: colors.text }]}>{totalWords}</Text>
-                <Text style={[styles.statLabel, { color: colors.textMuted }]}>Palabras</Text>
-              </View>
-            </View>
+            <NoteCreation notebooks={notebooks} />
             <View style={[styles.searchWrap, { backgroundColor: colors.card, borderColor: colors.border, borderRadius: radius.lg }]}>
               <SymbolView name={{ ios: 'magnifyingglass', android: 'search', web: 'search' }} tintColor={colors.textMuted} size={16} />
               <TextInput
                 style={[styles.searchInput, { color: colors.text }]}
-                placeholder="Buscar libreta..."
+                placeholder={tab === 'books' ? 'Buscar libreta' : 'Buscar en todas las libretas'}
+                returnKeyType="search"
                 placeholderTextColor={colors.textMuted}
                 value={search}
                 onChangeText={setSearch}
               />
+              {search ? (
+                <Pressable onPress={() => setSearch('')} hitSlop={8} accessibilityLabel="Borrar búsqueda">
+                  <SymbolView name={{ ios: 'xmark.circle.fill', android: 'cancel', web: 'cancel' }} tintColor={colors.textMuted} size={19} />
+                </Pressable>
+              ) : null}
             </View>
+            <ScrollView horizontal keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+              {libraryTabs.map(([key, label]) => (
+                <Pressable key={key} accessibilityRole="tab" accessibilityState={{ selected: tab === key }}
+                  onPress={() => setTab(key)}
+                  style={[styles.tab, { backgroundColor: tab === key ? colors.primarySoft : colors.cardMuted }]}>
+                  <Text style={{ fontSize: 13, fontWeight: '700', color: tab === key ? colors.primary : colors.textMuted }}>{label}</Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+            <View style={styles.statsRow}>
+              <Text style={{ flex: 1, fontSize: 12, color: colors.textMuted }}>
+                {tab === 'books'
+                  ? notebooks.length + ' libretas · ' + notes.length + ' notas'
+                  : rows.length + (rows.length === 1 ? ' nota' : ' notas') + (tab === 'pending' ? ' con tareas pendientes' : '')}
+              </Text>
+              <Pressable onPress={openCreate} hitSlop={10} accessibilityRole="button">
+                <Text style={{ fontWeight: '700', color: colors.primary }}>＋ Nueva libreta</Text>
+              </Pressable>
+            </View>
+            {error ? <Text style={{ color: colors.danger, fontSize: 13 }}>{error}</Text> : null}
           </View>
         }
         ListEmptyComponent={
@@ -208,19 +229,26 @@ export function NotebooksPanel() {
           ) : (
             <View style={styles.empty}>
               <SymbolView name={{ ios: 'book.closed.fill', android: 'book', web: 'book' }} tintColor={colors.primary} size={32} />
-              <Text style={[styles.emptyTitle, { color: colors.text }]}>Sin libretas</Text>
-              <Text style={{ color: colors.textMuted, textAlign: 'center', fontSize: 14 }}>
-                {search ? 'No hay libretas con ese nombre.' : 'Crea una libreta para organizar cualquier tipo de apunte.'}
+              <Text style={[styles.emptyTitle, { color: colors.text }]}>
+                {search ? 'Sin coincidencias' : tab === 'pinned' ? 'Sin notas fijadas' : tab === 'pending' ? 'Todo al día' : 'Empieza una nota'}
               </Text>
-              {!search ? <Button label="Crear libreta" onPress={openCreate} /> : null}
-              {error ? <Text style={{ color: colors.danger, fontSize: 13 }}>{error}</Text> : null}
+              <Text style={{ color: colors.textMuted, textAlign: 'center', fontSize: 14 }}>
+                {search ? 'Prueba con otro término o cambia de filtro.' :
+                  tab === 'pinned' ? 'Usa la chincheta en una libreta para fijar una nota.' :
+                  tab === 'pending' ? 'Aquí aparecerán tus notas con tareas por completar.' :
+                  'Toca Nota rápida o elige una plantilla para empezar.'}
+              </Text>
+              {tab !== 'all' ? <Button label="Ver todas las notas" variant="outline" onPress={() => setTab('all')} /> : null}
             </View>
           )
         }
-        renderItem={({ item }) => {
+        renderItem={({ item: row }) => {
+          if ('note' in row) return <NotePreviewRow note={row.note} search={search} />;
+          return <View style={styles.gridRow}>{row.books.map(item => {
           const summary = summaries[item.id] ?? { noteCount: 0, wordCount: 0, updatedAt: null };
           return (
             <Pressable
+              key={item.id}
               style={[styles.notebookCard, shadow.sm, { backgroundColor: colors.card, borderColor: colors.border, borderRadius: radius.xl }]}
               onPress={() => router.push(`/notebook/${item.id}`)}
             >
@@ -264,6 +292,7 @@ export function NotebooksPanel() {
               </View>
             </Pressable>
           );
+          })}</View>;
         }}
       />
 
@@ -280,52 +309,21 @@ export function NotebooksPanel() {
   );
 }
 
-function summarizeNotes(notes: NotebookNote[]): NotebookSummary {
-  return notes.reduce<NotebookSummary>(
-    (acc, note) => {
-      acc.noteCount += 1;
-      acc.wordCount += countNoteWords(note.content);
-      if (!acc.updatedAt || new Date(note.updatedAt).getTime() > new Date(acc.updatedAt).getTime()) {
-        acc.updatedAt = note.updatedAt;
-      }
-      return acc;
-    },
-    { noteCount: 0, wordCount: 0, updatedAt: null },
-  );
-}
-
 const styles = StyleSheet.create({
   list: { padding: 16, flexGrow: 1 },
   header: { gap: 12, marginBottom: 16 },
-  commandPanel: {
-    borderWidth: 1,
-    padding: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  createBtn: { paddingHorizontal: 14, paddingVertical: 10 },
-  statsRow: { flexDirection: 'row', gap: 8 },
-  statPill: {
-    flex: 1,
-    borderWidth: 1,
-    borderRadius: 12,
-    paddingHorizontal: 10,
-    paddingVertical: 10,
-    gap: 2,
-  },
-  statValue: { fontSize: 18, fontWeight: '800' },
-  statLabel: { fontSize: 11, fontWeight: '700', textTransform: 'uppercase' },
+  statsRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
+  tab: { minHeight: 40, justifyContent: 'center', paddingHorizontal: 12, borderRadius: 16 },
   searchWrap: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     borderWidth: 1,
     paddingHorizontal: 12,
-    paddingVertical: 10,
+    minHeight: 46,
   },
   searchInput: { flex: 1, fontSize: 14, padding: 0 },
-  gridRow: { justifyContent: 'space-between', marginBottom: 14 },
+  gridRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 14 },
   notebookCard: {
     width: '48%',
     borderWidth: 1,

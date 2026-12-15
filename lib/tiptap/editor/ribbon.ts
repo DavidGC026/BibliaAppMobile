@@ -27,6 +27,8 @@ export class Ribbon {
   private manualTabId: string
   private activeTabId: string
   private collapsed = false
+  private contextualId?: string
+  private renderedId?: string
 
   constructor(root: HTMLElement, tabs: RibbonTab[], ctx: RibbonContext) {
     this.root = root
@@ -58,14 +60,21 @@ export class Ribbon {
     const visible = this.tabs.filter((tab) => !tab.contextual || this.matches(tab))
     const contextual = visible.find((tab) => tab.contextual)
 
-    // Una pestaña contextual manda mientras exista; al desaparecer se vuelve a
-    // la última que el usuario eligiera.
-    if (contextual) this.activeTabId = contextual.id
-    else if (!visible.some((tab) => tab.id === this.activeTabId)) this.activeTabId = this.manualTabId
-
-    this.renderTabs(visible)
+    // Abrir la pestaña al entrar al bloque. Dentro de una tabla también
+    // hace falta poder elegir Inicio para aplicar formato a una celda.
+    if (contextual && contextual.id !== this.contextualId) this.activeTabId = contextual.id
+    else if (!visible.some(tab => tab.id === this.activeTabId)) this.activeTabId = this.manualTabId
+    this.contextualId = contextual?.id
+    const changed = this.renderedId !== this.activeTabId
+    if (changed || this.tabsRow.childElementCount !== visible.length + 1) {
+      this.renderTabs(visible)
+      this.tabsRow.querySelector('.is-active')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+    }
+    this.renderedId = this.activeTabId
+    const scroll = changed ? 0 : this.groupsRow.scrollLeft
     const active = visible.find((tab) => tab.id === this.activeTabId) ?? visible[0]
     this.renderGroups(active.groups(this.ctx))
+    this.groupsRow.scrollLeft = scroll
   }
 
   private matches(tab: RibbonTab) {
@@ -125,7 +134,6 @@ export class Ribbon {
       el.appendChild(label)
       this.groupsRow.appendChild(el)
     })
-    this.groupsRow.scrollLeft = 0
   }
 
   private renderItem(item: RibbonItem): HTMLElement {
@@ -140,11 +148,19 @@ export class Ribbon {
     if (spec.icon) button.classList.add('has-icon')
     if (spec.danger) button.classList.add('is-danger')
     if (spec.emphasis) button.classList.add('is-' + spec.emphasis)
-    if (spec.active?.(this.ctx)) button.classList.add('is-active')
+    if (spec.swatch) {
+      button.style.setProperty('--swatch', spec.swatch)
+      button.classList.add('is-swatch')
+    }
+    if (spec.active) {
+      const active = spec.active(this.ctx)
+      button.setAttribute('aria-pressed', String(active))
+      button.classList.toggle('is-active', active)
+    }
     if (spec.disabled?.(this.ctx)) button.disabled = true
     button.setAttribute('aria-label', spec.hint ?? spec.label)
     if (spec.icon) button.insertAdjacentHTML('beforeend', ribbonIconSvg(spec.icon))
-    if (!spec.icon || spec.wide) {
+    if ((!spec.icon && !spec.swatch) || spec.wide) {
       const label = document.createElement('span')
       label.className = 'ribbon-btn-label'
       label.textContent = spec.label

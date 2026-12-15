@@ -77,10 +77,19 @@ export function noteTagStyle(tagId: string, isDark: boolean) {
   };
 }
 
-export function noteHtmlToPlainText(html: string) {
+export function noteTextForShare(content: string) {
+  return noteHtmlToPlainText(content.replace(/<li\b[^>]*>/gi, tag => {
+    if (!/data-type=["']taskItem["']/i.test(tag)) return '• ';
+    return /data-checked=["']true["']/i.test(tag) ? '☑ ' : '☐ ';
+  }), true);
+}
+
+export function noteHtmlToPlainText(html: string, preserveLines = false) {
+  const separator = preserveLines ? '\n' : ' ';
   return html
-    .replace(/<br\s*\/?>/gi, ' ')
-    .replace(/<\/(p|div|li|h[1-6]|blockquote|tr)>/gi, ' ')
+    .replace(/<br\s*\/?>/gi, separator)
+    .replace(/<\/(p|div|li|h[1-6]|blockquote|aside|tr)>/gi, separator)
+    .replace(/<\/(td|th)>/gi, ' ')
     .replace(/<[^>]+>/g, '')
     .replace(/&nbsp;/gi, ' ')
     .replace(/&amp;/g, '&')
@@ -88,7 +97,8 @@ export function noteHtmlToPlainText(html: string) {
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'")
-    .replace(/\s+/g, ' ')
+    .replace(preserveLines ? /[^\S\n]+/g : /\s+/g, ' ')
+    .replace(/ *\n(?: *\n)* */g, '\n')
     .trim();
 }
 

@@ -1,182 +1,42 @@
-import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { useMemo } from 'react';
+import { Alert, Linking, StyleSheet } from 'react-native';
 import { WebView } from 'react-native-webview';
-import * as FileSystem from 'expo-file-system/legacy';
 
 import { useThemeColors } from '@/hooks/useThemeColors';
 import { getEditorHtml } from '@/lib/editorHtml';
-import { getDownloadedFonts } from '@/lib/fontManager';
+import { convertMarkdownToHtml } from '@/lib/noteMarkup';
 
 interface NoteContentProps {
   content: string;
-  font?: string;
+  font: string;
+  base64Fonts: Record<string, string>;
 }
 
-// Convert older Markdown formatting into HTML for backward compatibility
-function convertMarkdownToHtml(text: string): string {
-  if (!text) return '';
-  
-  // If it already contains common HTML tags, assume it is rich text
-  if (
-    text.includes('<p>') ||
-    text.includes('<div>') ||
-    text.includes('<blockquote>') ||
-    text.includes('<table>') ||
-    text.includes('<span>') ||
-    text.includes('<b>') ||
-    text.includes('<strong>')
-  ) {
-    return text;
-  }
-
-  const lines = text.split('\n');
-  let inQuote = false;
-  let html = '';
-
-  lines.forEach((line) => {
-    const cleanLine = line.trim();
-
-    if (cleanLine.startsWith('>')) {
-      if (!inQuote) {
-        html += '<blockquote>';
-        inQuote = true;
-      }
-      const quoteText = cleanLine.substring(1).trim()
-        .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
-      html += quoteText + '<br/>';
-    } else {
-      if (inQuote) {
-        html += '</blockquote>';
-        inQuote = false;
-      }
-
-      if (cleanLine === '') {
-        html += '<br/>';
-      } else {
-        const paragraphText = cleanLine.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
-        html += `<p>${paragraphText}</p>`;
-      }
-    }
-  });
-
-  if (inQuote) {
-    html += '</blockquote>';
-  }
-
-  return html;
-}
-
-export function NoteContent({ content, font = 'Default' }: NoteContentProps) {
+/** Una sola zona de desplazamiento, aun en informes de miles de párrafos. */
+export function NoteContent({ content, font, base64Fonts }: NoteContentProps) {
   const colors = useThemeColors();
-  const [webViewHeight, setWebViewHeight] = useState(150);
-  const [base64Fonts, setBase64Fonts] = useState<Record<string, string>>({});
-  const [fontsLoaded, setFontsLoaded] = useState(false);
-
-  // Load custom fonts to render them offline inside WebView
-  useEffect(() => {
-    let active = true;
-    const loadFontsBase64 = async () => {
-      try {
-        const downloaded = await getDownloadedFonts();
-        const mappings: Record<string, string> = {};
-        for (const font of downloaded) {
-          const fileUri = `${FileSystem.documentDirectory}fonts/${font.id}.ttf`;
-          const fileInfo = await FileSystem.getInfoAsync(fileUri);
-          if (fileInfo.exists) {
-            const b64 = await FileSystem.readAsStringAsync(fileUri, {
-              encoding: FileSystem.EncodingType.Base64,
-            });
-            mappings[font.id] = b64;
-          }
-        }
-        if (active) {
-          setBase64Fonts(mappings);
-          setFontsLoaded(true);
-        }
-      } catch (e) {
-        console.error('Error encoding fonts:', e);
-        if (active) setFontsLoaded(true);
-      }
-    };
-    loadFontsBase64();
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  if (!content || !content.trim()) {
-    return <Text style={{ color: colors.textMuted }}>Sin contenido</Text>;
-  }
-
-  if (!fontsLoaded) {
-    return <ActivityIndicator size="small" color={colors.primary} style={{ margin: 12 }} />;
-  }
-
-  const htmlContent = convertMarkdownToHtml(content);
-
-  // Load read-only HTML format of the editor with base64 fonts injected
-  const editorHtml = getEditorHtml(
-    colors,
-    htmlContent,
-    font,
-    base64Fonts,
-    true // isReadOnly = true
-  );
-
-  const injectedJavaScript = `
-    const updateHeight = () => {
-      window.ReactNativeWebView.postMessage(JSON.stringify({
-        type: 'onHeightChange',
-        height: document.documentElement.scrollHeight || document.body.scrollHeight
-      }));
-    };
-    window.addEventListener('load', updateHeight);
-    window.addEventListener('resize', updateHeight);
-    setTimeout(updateHeight, 150);
-    setTimeout(updateHeight, 500);
-    setTimeout(updateHeight, 1500);
-    true;
-  `;
-
-  const onMessage = (event: any) => {
-    try {
-      const data = JSON.parse(event.nativeEvent.data);
-      if (data.type === 'onHeightChange') {
-        const height = Number(data.height);
-        if (!Number.isNaN(height) && height > 0) {
-          setWebViewHeight(height + 16); // Add small padding to prevent clipping
-        }
-      }
-    } catch (e) {
-      console.error('Error getting WebView height:', e);
-    }
-  };
+  const source = useMemo(() => ({
+    html: getEditorHtml(colors, convertMarkdownToHtml(content), font, base64Fonts, true),
+  }), [colors, content, font, base64Fonts]);
 
   return (
-    <View style={[styles.container, { height: webViewHeight }]}>
-      <WebView
-        originWhitelist={['*']}
-        source={{ html: editorHtml }}
-        injectedJavaScript={injectedJavaScript}
-        onMessage={onMessage}
-        scrollEnabled={false}
-        style={styles.webview}
-        containerStyle={styles.webviewContainer}
-      />
-    </View>
+    <WebView
+      originWhitelist={['*']}
+      source={source}
+      onShouldStartLoadWithRequest={request => request.url === 'about:blank'}
+      onMessage={event => {
+        const href = event.nativeEvent.data;
+        if (/^(https?:\/\/|mailto:|tel:)/i.test(href)) {
+          void Linking.openURL(href).catch(() => Alert.alert('No se pudo abrir el enlace.'));
+        }
+      }}
+      scrollEnabled={false}
+      nestedScrollEnabled
+      style={styles.webview}
+    />
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    width: '100%',
-    overflow: 'hidden',
-  },
-  webview: {
-    backgroundColor: 'transparent',
-    opacity: 0.99, // workaround for WebView white flash bugs on older androids
-  },
-  webviewContainer: {
-    backgroundColor: 'transparent',
-  },
+  webview: { flex: 1, backgroundColor: 'transparent', opacity: 0.99 },
 });

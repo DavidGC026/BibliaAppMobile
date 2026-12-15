@@ -1,5 +1,5 @@
 import { Node } from '@tiptap/core'
-import { rawElement } from '../rawElement'
+import { blockData, rawElement } from '../rawElement'
 
 /**
  * Versiculo insertado desde el lector.
@@ -24,6 +24,7 @@ export const VerseBlock = Node.create({
   addAttributes() {
     return {
       html: { default: '' },
+      data: { default: null, rendered: false, parseHTML: blockData },
     }
   },
 
@@ -37,6 +38,6 @@ export const VerseBlock = Node.create({
   },
 
   renderHTML({ node }) {
-    return rawElement('blockquote', { class: 'biblia-verse-quote' }, String(node.attrs.html ?? ''))
+    return rawElement('blockquote', { class: 'biblia-verse-quote', ...node.attrs.data }, String(node.attrs.html ?? ''))
   },
 })

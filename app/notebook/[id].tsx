@@ -1,4 +1,4 @@
-import { Stack, router, useLocalSearchParams } from 'expo-router';
+import { Stack, router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -14,6 +14,9 @@ import {
 } from 'react-native';
 import { SymbolView } from 'expo-symbols';
 
+import { NoteCreation } from '@/components/notes/NoteCreation';
+import { normalizeSearch } from '@/lib/note-workspace';
+import { indexNote, noteMatches } from '@/lib/noteLibrary';
 import { OfflineBanner } from '@/components/OfflineBanner';
 import { BookCover } from '@/components/BookCover';
 import { NotebookConfigModal } from '@/components/NotebookConfigModal';
@@ -26,7 +29,7 @@ import {
   countNoteWords,
   estimateNoteReadMinutes,
   isNotePinned,
-  noteHtmlToPlainText,
+  noteTextForShare,
   noteTagStyle,
   parseNoteTags,
   stripNotePreview,
@@ -87,30 +90,28 @@ export default function NotebookDetailScreen() {
     setNotes(list);
   }, [notebookId]);
 
-  useEffect(() => {
-    setLoading(true);
-    load()
+  useFocusEffect(useCallback(() => {
+    void load()
       .catch((err) => setError(err instanceof Error ? err.message : 'Error'))
       .finally(() => setLoading(false));
-  }, [load]);
+  }, [load]));
+
+  const index = useMemo(() => new Map(notes.map(note => [note.id, indexNote(note, '')])), [notes]);
 
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = normalizeSearch(search);
     const sorted = [...notes].sort((a, b) => {
       const pinnedDelta = Number(isNotePinned(b.tags)) - Number(isNotePinned(a.tags));
       if (pinnedDelta !== 0) return pinnedDelta;
       if (sortBy === 'title') return a.title.localeCompare(b.title, 'es');
-      if (sortBy === 'long') return countNoteWords(b.content) - countNoteWords(a.content);
+      if (sortBy === 'long') return index.get(b.id)!.words - index.get(a.id)!.words;
       return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
     });
     if (!q) return sorted;
-    return sorted.filter((n) => {
-      const plain = noteHtmlToPlainText(n.content);
-      return n.title.toLowerCase().includes(q) || plain.toLowerCase().includes(q);
-    });
-  }, [notes, search, sortBy]);
+    return sorted.filter(note => noteMatches(index.get(note.id)!, q));
+  }, [notes, search, sortBy, index]);
 
-  const totalWords = useMemo(() => notes.reduce((sum, note) => sum + countNoteWords(note.content), 0), [notes]);
+  const totalWords = useMemo(() => notes.reduce((sum, note) => sum + index.get(note.id)!.words, 0), [notes, index]);
   const lastUpdated = useMemo(() => {
     if (!notes.length) return null;
     return notes.reduce((latest, note) => (
@@ -174,7 +175,7 @@ export default function NotebookDetailScreen() {
     Alert.alert('Compartir nota', undefined, [
       {
         text: 'Compartir como texto',
-        onPress: () => void shareNote({ title: note.title, body: noteHtmlToPlainText(note.content) }),
+        onPress: () => void shareNote({ title: note.title, body: noteTextForShare(note.content) }),
       },
       {
         text: 'Exportar como PDF',
@@ -262,6 +263,7 @@ export default function NotebookDetailScreen() {
                   </Pressable>
                 </View>
 
+                <NoteCreation notebooks={[notebook]} />
                 <View style={[styles.searchWrap, { backgroundColor: colors.card, borderColor: colors.border, borderRadius: radius.lg }]}>
                   <SymbolView name={{ ios: 'magnifyingglass', android: 'search', web: 'search' }} tintColor={colors.textMuted} size={16} />
                   <TextInput
@@ -271,21 +273,6 @@ export default function NotebookDetailScreen() {
                     value={search}
                     onChangeText={setSearch}
                   />
-                </View>
-
-                <View style={styles.summaryRow}>
-                  <View style={[styles.summaryBox, { backgroundColor: colors.cardMuted, borderColor: colors.border }]}>
-                    <Text style={[styles.summaryValue, { color: colors.text }]}>{notes.length}</Text>
-                    <Text style={[styles.summaryLabel, { color: colors.textMuted }]}>Notas</Text>
-                  </View>
-                  <View style={[styles.summaryBox, { backgroundColor: colors.cardMuted, borderColor: colors.border }]}>
-                    <Text style={[styles.summaryValue, { color: colors.text }]}>{totalWords}</Text>
-                    <Text style={[styles.summaryLabel, { color: colors.textMuted }]}>Palabras</Text>
-                  </View>
-                  <View style={[styles.summaryBox, { backgroundColor: colors.cardMuted, borderColor: colors.border }]}>
-                    <Text style={[styles.summaryValue, { color: colors.text }]}>{lastUpdated ? formatCompactDate(lastUpdated) : '-'}</Text>
-                    <Text style={[styles.summaryLabel, { color: colors.textMuted }]}>Última</Text>
-                  </View>
                 </View>
 
                 <View style={styles.sortRow}>
@@ -333,6 +320,7 @@ export default function NotebookDetailScreen() {
           renderItem={({ item }) => {
             const tags = parseNoteTags(item.tags);
             const pinned = isNotePinned(item.tags);
+            const { tasks } = index.get(item.id)!;
             return (
               <Pressable
                 style={[styles.card, shadow.sm, { backgroundColor: colors.card, borderColor: colors.border }]}
@@ -426,7 +414,7 @@ export default function NotebookDetailScreen() {
                   <View style={styles.footerMetric}>
                     <SymbolView name={{ ios: 'text.alignleft', android: 'notes', web: 'notes' }} tintColor={colors.textMuted} size={12} />
                     <Text style={{ color: colors.textMuted, fontSize: 11, fontWeight: '700' }}>
-                      {countNoteWords(item.content)} palabras
+                      {countNoteWords(item.content)} palabras{tasks.total ? ` · ${tasks.done}/${tasks.total} tareas` : ''}
                     </Text>
                   </View>
                   <View style={styles.footerMetric}>
@@ -546,10 +534,6 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   searchInput: { flex: 1, fontSize: 14, padding: 0 },
-  summaryRow: { flexDirection: 'row', gap: 8 },
-  summaryBox: { flex: 1, borderWidth: 1, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 10, gap: 2 },
-  summaryValue: { fontSize: 15, fontWeight: '800' },
-  summaryLabel: { fontSize: 10, fontWeight: '700', textTransform: 'uppercase' },
   sortRow: { flexDirection: 'row', gap: 8 },
   sortChip: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 8 },
   card: { borderWidth: 1, borderRadius: 14, padding: 14, marginBottom: 10, gap: 10 },

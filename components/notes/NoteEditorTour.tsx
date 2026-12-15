@@ -21,9 +21,9 @@ export const NOTE_TOUR_STEPS: TourStep[] = [
     icon: 'edit',
     title: 'La cinta de abajo',
     body: [
-      'Todo se hace desde la cinta: «Inicio» da el formato del texto y «Insertar» añade contenido.',
+      'En Inicio elige un estilo, resalta palabras o crea una lista de tareas. Toca cada casilla para marcarla.',
       'Al seleccionar un versículo, una imagen o una tabla se abre sola una pestaña más con las opciones de eso, y desaparece al dejar de seleccionarlo.',
-      'La flecha de la derecha contrae la cinta cuando estorbe; tocar cualquier pestaña la despliega otra vez.',
+      'En Revisar puedes buscar y reemplazar, saltar a un título del índice o escribir en modo concentración.',
     ],
   },
   {
@@ -48,7 +48,7 @@ export const NOTE_TOUR_STEPS: TourStep[] = [
     icon: 'image',
     title: 'Imágenes',
     body: [
-      'Insertar → Imagen y la eliges de la galería. Se guarda dentro de la nota, así que se ve sin conexión.',
+      'En Insertar → Imagen elige una foto de la galería. Las fotos que ya están en el servidor pueden necesitar conexión para verse.',
       'Tócala y se abre «Formato de imagen»: ancho al 25, 50, 75 o 100 %, alineación y «Detrás del texto» para usarla de fondo.',
       'Una imagen de fondo deja escribir encima, por eso no responde al tacto. Para volver a moverla o cambiarla, enciende Insertar → Modo fondos, arrástrala, y apágalo al terminar.',
     ],
@@ -66,9 +66,9 @@ export const NOTE_TOUR_STEPS: TourStep[] = [
     icon: 'check',
     title: 'Guardar y compartir',
     body: [
-      'El botón «Guardar» de arriba se enciende en cuanto hay cambios y avisa cuando termina; debajo del título va el número de palabras.',
+      'Se guarda al dejar de escribir y al salir. También puedes tocar Guardar sin cerrar la nota. Si dejas el título vacío, se usará la primera línea.',
       'El ojo muestra la nota como se lee, sin la cinta.',
-      'En el menú de tres puntos están Compartir, Exportar a PDF y Eliminar, y también este tutorial por si quieres repasarlo.',
+      'Desde el menú de tres puntos comparte el texto o exporta a PDF o Word. En Insertar → Word puedes añadir un archivo .docx al final de esta nota.',
     ],
   },
 ];

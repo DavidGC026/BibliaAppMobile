@@ -137,8 +137,7 @@ export default function HomeScreen() {
       return;
     }
     try {
-      const { notebooks } = await repo.repoListNotebooks();
-      const notebook = notebooks[0] ?? await repo.repoCreateNotebook('Notas rápidas', 'grad-blue');
+      const notebook = await repo.repoQuickNotebook();
       router.push(`/note/new?notebookId=${notebook.id}`);
     } catch {
       router.push('/(tabs)/notes');

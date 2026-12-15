@@ -1,3 +1,5 @@
+import { shareDocx } from './wordFiles'
+import { bindDocumentTools } from './documentTools'
 import { Editor } from '@tiptap/core'
 import { buildNoteExtensions } from '../extensions'
 import { Ribbon } from './ribbon'
@@ -64,19 +66,22 @@ export function startNoteEditor() {
 
   host.style.fontFamily = fontStack(boot.font)
 
+  let dirtySince = 0
   let notifyTimer: ReturnType<typeof setTimeout> | null = null
   const postHtmlNow = () => {
     if (notifyTimer) {
       clearTimeout(notifyTimer)
       notifyTimer = null
     }
-    post({ type: 'onChange', html: editor.getHTML() })
+    dirtySince = 0
+    post({ type: 'onChange', html: editor.getHTML(), original: editor.state.doc.eq(originalDoc) })
   }
   // Con retardo: cruzar el puente con todo el HTML en cada tecla se nota en
   // notas largas. El guardado real usa getHtml, que lee el documento al vuelo.
   const postHtmlSoon = () => {
     if (notifyTimer) clearTimeout(notifyTimer)
-    notifyTimer = setTimeout(postHtmlNow, 250)
+    dirtySince ||= Date.now()
+    notifyTimer = setTimeout(postHtmlNow, Math.max(0, Math.min(250, dirtySince + 1500 - Date.now())))
   }
 
   const editor = new Editor({
@@ -85,10 +90,14 @@ export function startNoteEditor() {
     content: boot.content || '',
     autofocus: false,
     onUpdate: postHtmlSoon,
-    onSelectionUpdate: () => ribbon.render(),
     onTransaction: () => ribbon.render(),
   })
 
+  const originalDoc = editor.state.doc
+  window.addEventListener('pagehide', () => { if (notifyTimer) postHtmlNow() })
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && notifyTimer) postHtmlNow()
+  })
   const colorWheel = new ColorWheel((hex) => {
     editor.chain().focus().setColor(hex).run()
     ribbon.render()
@@ -97,6 +106,7 @@ export function startNoteEditor() {
   const context: RibbonContext = {
     editor,
     post,
+    tools: bindDocumentTools(editor, ribbonRoot),
     colors: boot.colors ?? [],
     openColorWheel: () => colorWheel.open(editor.getAttributes('textStyle').color),
     clearSelection: () => {
@@ -157,7 +167,7 @@ export function startNoteEditor() {
     // Una imagen es un nodo, no un caret. Intentar «ver el cursor» durante su
     // selección restaura a veces la posición de texto anterior (normalmente el
     // final de la nota) y rompe el origen del arrastre.
-    if (!(editor.state.selection instanceof TextSelection)) return
+    if (!editor.isFocused || !(editor.state.selection instanceof TextSelection)) return
     window.requestAnimationFrame(() => {
       // Desplazar exige que el documento ya esté maquetado; justo tras montar,
       // o si el nodo aún no tiene caja, ProseMirror lanza al medir.
@@ -171,14 +181,24 @@ export function startNoteEditor() {
 
   window.handleAction = (json: string) => {
     try {
-      const action = JSON.parse(json) as { type: string; value?: any; covered?: number }
+      const action = JSON.parse(json) as { type: string; value?: any; covered?: number; key?: number }
+
+      if (action.type === 'exportWord') {
+        void shareDocx(editor, String(action.value ?? ''), post)
+        return
+      }
+      if (action.type === 'openTool' && ['search', 'outline', 'focus'].includes(action.value)) {
+        context.tools(action.value)
+        return
+      }
 
       if (action.type === 'getHtml') {
         if (notifyTimer) {
           clearTimeout(notifyTimer)
           notifyTimer = null
         }
-        post({ type: 'getHtmlResponse', html: editor.getHTML() })
+        dirtySince = 0
+        post({ type: 'getHtmlResponse', key: action.key, original: editor.state.doc.eq(originalDoc), html: editor.getHTML() })
         return
       }
       if (action.type === 'updateContent') {
@@ -247,6 +267,12 @@ export function startNoteEditor() {
   }
 
   editor.on('focus', keepCaretVisible)
+  document.addEventListener('keydown', event => {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+      event.preventDefault()
+      post({ type: 'saveNote' })
+    }
+  })
   post({ type: 'editorReady' })
 }
 

@@ -73,6 +73,8 @@ import {
 } from '@/lib/offline/studyStore';
 import { uploadEmbeddedNoteImages } from '@/lib/noteImageSync';
 import { syncAll } from '@/lib/sync';
+import { indexNote, noteMatches } from '@/lib/noteLibrary';
+import { normalizeSearch } from '@/lib/note-workspace';
 import { nowIso } from '@/lib/db';
 import type { Book, CrossReference, HighlightItem, Notebook, NotebookNote, StrongEntry, Verse } from '@/lib/types';
 
@@ -297,45 +299,46 @@ export async function repoListNotebookNotes(notebookId: number): Promise<{ notes
   return loadNotebookNotesView(notebookId);
 }
 
-export async function repoListRecentNotebookNotes(limit = 3): Promise<{ notes: RecentNotebookNote[] }> {
-  const { notebooks } = await loadNotebooksView();
-  const notesByNotebook = await Promise.all(
-    notebooks.map(async (notebook) => {
-      const { notes } = await loadNotebookNotesView(notebook.id);
-      return notes.map((note) => ({ ...note, notebookName: notebook.name }));
-    }),
-  );
+// loadNotebooksView ya sincroniza todas las notas. Evitar una sincronización
+// completa por cada libreta al construir la vista transversal.
+async function collectNotes<T>(map: (note: NotebookNote, name: string) => T, cached = false) {
+  const notebooks = cached ? await listLocalNotebooks() : (await loadNotebooksView()).notebooks;
+  const notes: T[] = [];
+  for (const notebook of notebooks) {
+    const list = await listLocalNotes(notebook.id);
+    for (const note of list) notes.push(map(note, notebook.name));
+  }
+  return { notebooks, notes };
+}
 
-  return {
-    notes: notesByNotebook
-      .flat()
-      .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
-      .slice(0, limit),
-  };
+export async function repoNoteLibrary(cached = false) {
+  const library = await collectNotes(indexNote, cached);
+  library.notes.sort(byRecent);
+  return library;
+}
+
+function byRecent(a: { updatedAt: string }, b: { updatedAt: string }) {
+  return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
+}
+
+export async function repoQuickNotebook() {
+  const local = await listLocalNotebooks();
+  const notebooks = local.length ? local : (await loadNotebooksView()).notebooks;
+  return notebooks.find(nb => nb.name === 'Notas rápidas') ?? notebooks[0]
+    ?? await repoCreateNotebook('Notas rápidas', 'grad-blue');
+}
+
+export async function repoListRecentNotebookNotes(limit = 3): Promise<{ notes: RecentNotebookNote[] }> {
+  const { notes } = await collectNotes((note, notebookName) => ({ ...note, notebookName }));
+  return { notes: notes.sort(byRecent).slice(0, limit) };
 }
 
 export async function repoSearchNotes(query: string, limit = 20): Promise<{ notes: RecentNotebookNote[] }> {
-  const q = query.trim().toLowerCase();
+  const q = normalizeSearch(query);
   if (q.length < 2) return { notes: [] };
-
-  const { notebooks } = await loadNotebooksView();
-  const notesByNotebook = await Promise.all(
-    notebooks.map(async (notebook) => {
-      const { notes } = await loadNotebookNotesView(notebook.id);
-      return notes.map((note) => ({ ...note, notebookName: notebook.name }));
-    }),
-  );
-
-  const matches = notesByNotebook.flat().filter((note) => {
-    const plainContent = note.content.replace(/<[^>]*>/g, ' ').toLowerCase();
-    return note.title.toLowerCase().includes(q) || plainContent.includes(q);
-  });
-
-  return {
-    notes: matches
-      .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
-      .slice(0, limit),
-  };
+  const { notes } = await collectNotes((note, notebookName) => ({ ...note, notebookName }));
+  const matches = notes.filter(note => noteMatches(indexNote(note, note.notebookName), q));
+  return { notes: matches.sort(byRecent).slice(0, limit) };
 }
 
 /** Notas y libretas modificadas localmente que aun no se subieron al servidor. */

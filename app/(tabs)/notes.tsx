@@ -58,9 +58,6 @@ export default function NotesScreen() {
           </View>
           <View style={{ flex: 1 }}>
             <Text style={[typography.h1, { color: colors.text, fontSize: 22 }]}>Notas</Text>
-            <Text style={{ color: colors.textMuted, fontSize: 13, lineHeight: 19 }}>
-              Apuntes, versículos, diario, oración, biblioteca y planes.
-            </Text>
           </View>
           <View style={styles.syncWrap}>
             <SyncStatusBadge />
@@ -81,7 +78,7 @@ export default function NotesScreen() {
 const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   headerShell: { paddingHorizontal: 16, paddingTop: 8 },
-  topHeader: { padding: 14, gap: 12, flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: 16 },
+  topHeader: { padding: 10, gap: 12, flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: 16 },
   headerIcon: { width: 42, height: 42, borderRadius: 12, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
-  syncWrap: { alignSelf: 'flex-start', maxWidth: 132 },
+  syncWrap: { maxWidth: 132 },
 });

@@ -1,3 +1,4 @@
+import { toolsCss } from './toolsCss'
 import { AppColors } from '@/constants/Colors'
 
 /**
@@ -11,6 +12,7 @@ import { AppColors } from '@/constants/Colors'
  */
 export function getNoteRibbonCss(colors: AppColors): string {
   return `
+    ${toolsCss(colors)}
     /* El alto de la caja de la app sale de dos medidas, no de 100%:
        --app-height  lo que el motor dice que se ve (visualViewport), porque al
                      abrirse el teclado la maqueta puede quedarse con el alto de

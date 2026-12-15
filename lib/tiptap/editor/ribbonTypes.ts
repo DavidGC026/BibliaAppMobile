@@ -13,6 +13,7 @@ import type { RibbonIconName } from './ribbonIcons'
 
 export type RibbonContext = {
   editor: Editor
+  tools: (panel: 'search' | 'outline' | 'link' | 'focus') => void
   /** Envía un mensaje al anfitrión React Native (abrir un modal, por ejemplo). */
   post: (message: Record<string, unknown>) => void
   /** Colores favoritos del usuario, para el grupo de color. */
@@ -37,6 +38,7 @@ export type RibbonButtonSpec = {
   danger?: boolean
   /** Jerarquía tipográfica para los estilos H1/H2. */
   emphasis?: 'heading-1' | 'heading-2'
+  swatch?: string
   /** Estilo del botón según el formato aplicado en el cursor. */
   active?: (ctx: RibbonContext) => boolean
   /** Deshabilitado cuando la acción no aplica. */

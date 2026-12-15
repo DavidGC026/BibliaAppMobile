@@ -1,3 +1,4 @@
+import { reviewTab } from './reviewTab'
 import type { RibbonTab } from '../ribbonTypes'
 import { homeTab } from './homeTab'
 import { insertTab } from './insertTab'
@@ -12,4 +13,4 @@ import { imageTab } from './imageTab'
  * añadir una línea aquí. Las fijas van primero y en su orden; las contextuales
  * aparecen solas cuando su `matches` coincide con la selección.
  */
-export const ribbonTabs: RibbonTab[] = [homeTab, insertTab, verseTab, dictTab, tableTab, imageTab]
+export const ribbonTabs: RibbonTab[] = [homeTab, insertTab, reviewTab, verseTab, dictTab, tableTab, imageTab]
