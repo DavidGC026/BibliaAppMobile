@@ -17,7 +17,8 @@ import { AppIcon } from '@/components/ui/AppIcon';
 import { useContentPadding } from '@/hooks/useContentPadding';
 import { repoGetCrossReferences, repoGetVerses, repoListBibles, repoListBooks } from '@/lib/repo';
 import { DEFAULT_BIBLE_ID } from '@/lib/config';
-import type { BibleVersion, Book, CrossReference } from '@/lib/types';
+import { useRepairedVerses } from '@/lib/useRepairedVerses';
+import type { BibleVersion, Book, CrossReference, Verse } from '@/lib/types';
 
 interface ReferencesExplorerProps {
   onOpenReference?: (bookId: number, chapter: number) => void;
@@ -34,7 +35,8 @@ export function ReferencesExplorer({ onOpenReference }: ReferencesExplorerProps)
   const [chapter, setChapter] = useState('1');
   const [verse, setVerse] = useState('1');
   const [refs, setRefs] = useState<CrossReference[]>([]);
-  const [sourceText, setSourceText] = useState<string | null>(null);
+  const [source, setSource] = useState<Verse[]>([]);
+  const sourceText = useRepairedVerses(bibleId, source)[0]?.text;
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -55,29 +57,29 @@ export function ReferencesExplorer({ onOpenReference }: ReferencesExplorerProps)
     }).catch(() => {});
   }, [bibleId]);
 
-  const load = async () => {
+  useEffect(() => {
+    let active = true;
+    setSource([]);
+    setRefs([]);
+    setLoading(false);
     const ch = Number(chapter);
     const vs = Number(verse);
     if (!bookId || !ch || !vs) return;
     setLoading(true);
     setError(null);
-    try {
-      const [{ references }, { verses }] = await Promise.all([
-        repoGetCrossReferences(bibleId, bookId, ch, vs),
-        repoGetVerses(bibleId, bookId, ch),
-      ]);
+    Promise.all([
+      repoGetCrossReferences(bibleId, bookId, ch, vs),
+      repoGetVerses(bibleId, bookId, ch),
+    ]).then(([{ references }, { verses }]) => {
+      if (!active) return;
       setRefs(references);
-      setSourceText(verses.find((v) => v.verse === vs)?.text ?? null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Error');
-      setRefs([]);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    load();
+      setSource(verses.filter(v => v.verse === vs));
+    }).catch((err: unknown) => {
+      if (active) setError(err instanceof Error ? err.message : 'Error');
+    }).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => { active = false; };
   }, [bibleId, bookId, chapter, verse]);
 
   const bookName = books.find((b) => b.bookId === bookId)?.bookName ?? '';

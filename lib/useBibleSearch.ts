@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useRepairedVerses } from './useRepairedVerses';
 import { DEFAULT_BIBLE_ID } from '@/lib/config';
 import { repoListBibles, repoSearchVerses } from '@/lib/repo';
 import type { BibleVersion, Verse } from '@/lib/types';
@@ -8,7 +9,8 @@ export function useBibleSearch() {
   const [bibles, setBibles] = useState<BibleVersion[]>([]);
   const [bibleId, setBibleId] = useState(DEFAULT_BIBLE_ID);
   const [query, setQuery] = useState('');
-  const [results, setResults] = useState<Verse[]>([]);
+  const [matches, setResults] = useState<Verse[]>([]);
+  const results = useRepairedVerses(bibleId, matches);
   const [isReference, setIsReference] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const [searched, setSearched] = useState(false);

@@ -31,6 +31,7 @@ import { useKeyboardInset } from '@/hooks/useKeyboardInset';
 import * as api from '@/lib/api';
 import { DEFAULT_BIBLE_ID } from '@/lib/config';
 import * as repo from '@/lib/repo';
+import { useRepairedVerses } from '@/lib/useRepairedVerses';
 import {
   DEFAULT_READER_PREFERENCES,
   READER_THEME_OPTIONS,
@@ -79,10 +80,11 @@ export function BibleReader({
   const { isGuest } = useAuth();
   const [bibles, setBibles] = useState<BibleVersion[]>([]);
   const [books, setBooks] = useState<Book[]>([]);
-  const [verses, setVerses] = useState<Verse[]>([]);
+  const [chapterRows, setVerses] = useState<Verse[]>([]);
   const [highlights, setHighlights] = useState<VerseHighlight[]>([]);
   const [notes, setNotes] = useState<VerseNoteLink[]>([]);
   const [bibleId, setBibleId] = useState(DEFAULT_BIBLE_ID);
+  const verses = useRepairedVerses(bibleId, chapterRows);
   const [bookId, setBookId] = useState<number | null>(null);
   const [chapter, setChapter] = useState(1);
   const [selectedVerses, setSelectedVerses] = useState<number[]>([]);
@@ -252,8 +254,12 @@ export function BibleReader({
     lastSelectedRef.current = null;
   }, [initialBookId, initialChapter, books]);
 
-  const loadChapter = useCallback(async () => {
-    if (!bookId) return;
+  // Las lecturas y el guardado de anotaciones pueden terminar después de navegar.
+  const activeLoader = useRef<(() => Promise<void>) | null>(null);
+  const chapterRequest = useRef(0);
+  const loadChapter = useCallback(async function readChapter() {
+    if (!bookId || activeLoader.current !== readChapter) return;
+    const request = ++chapterRequest.current;
     try {
       setLoadingChapter(true);
       setError(null);
@@ -268,21 +274,28 @@ export function BibleReader({
         isGuest ? Promise.resolve({ links: [] as VerseNoteLink[] }) : repo.repoGetChapterNotes(bookId, chapter),
         isGuest ? Promise.resolve(new Map<number, number>()) : repo.repoGetChapterFavorites(bibleId, bookId, chapter),
       ]);
+      if (request !== chapterRequest.current) return;
       setVerses(chapterVerses);
       setHighlights(hl.highlights);
       setNotes(ln.links);
       setChapterFavorites(favMap);
     } catch (err) {
+      if (request !== chapterRequest.current) return;
       setError(err instanceof Error ? err.message : 'Error al cargar el capítulo');
       setVerses([]);
     } finally {
-      setLoadingChapter(false);
+      if (request === chapterRequest.current) setLoadingChapter(false);
     }
   }, [bibleId, bookId, chapter, isGuest]);
 
   useEffect(() => {
-    if (bookId) loadChapter();
-  }, [bookId, chapter, bibleId, isGuest, loadChapter]);
+    activeLoader.current = loadChapter;
+    void loadChapter();
+    return () => {
+      activeLoader.current = null;
+      chapterRequest.current++;
+    };
+  }, [loadChapter]);
 
   /**
    * Deja a la vista el versículo con el que se abrió el lector, si ya se sabe

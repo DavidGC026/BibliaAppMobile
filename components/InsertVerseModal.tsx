@@ -16,6 +16,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useThemeColors } from '@/hooks/useThemeColors';
 import { useContentPadding } from '@/hooks/useContentPadding';
 import * as repo from '@/lib/repo';
+import { useRepairedVerses } from '@/lib/useRepairedVerses';
 import { DEFAULT_BIBLE_ID } from '@/lib/config';
 import { formatVerseInsertion } from '@/lib/verseInsert';
 import type { BibleVersion, Book, Verse } from '@/lib/types';
@@ -31,11 +32,12 @@ export function InsertVerseModal({ visible, onClose, onInsert }: InsertVerseModa
   const contentPadding = useContentPadding();
   const [bibles, setBibles] = useState<BibleVersion[]>([]);
   const [books, setBooks] = useState<Book[]>([]);
-  const [verses, setVerses] = useState<Verse[]>([]);
+  const [chapterRows, setVerses] = useState<Verse[]>([]);
   const [bibleId, setBibleId] = useState(DEFAULT_BIBLE_ID);
+  const verses = useRepairedVerses(bibleId, chapterRows);
   const [bookId, setBookId] = useState<number | null>(null);
   const [chapter, setChapter] = useState(1);
-  const [selected, setSelected] = useState<Pick<Verse, 'verse' | 'text'>[]>([]);
+  const [selected, setSelected] = useState<number[]>([]);
   const [query, setQuery] = useState('');
   const [loadingVerses, setLoadingVerses] = useState(false);
 
@@ -91,9 +93,8 @@ export function InsertVerseModal({ visible, onClose, onInsert }: InsertVerseModa
 
   const toggleVerse = (v: Verse) => {
     setSelected((prev) => {
-      const exists = prev.some((s) => s.verse === v.verse);
-      if (exists) return prev.filter((s) => s.verse !== v.verse);
-      return [...prev, { verse: v.verse, text: v.text }].sort((a, b) => a.verse - b.verse);
+      if (prev.includes(v.verse)) return prev.filter(n => n !== v.verse);
+      return [...prev, v.verse];
     });
   };
 
@@ -101,14 +102,14 @@ export function InsertVerseModal({ visible, onClose, onInsert }: InsertVerseModa
     if (selected.length === verses.length) {
       setSelected([]);
     } else {
-      setSelected(verses.map((v) => ({ verse: v.verse, text: v.text })));
+      setSelected(verses.map(v => v.verse));
     }
   };
 
   const insert = () => {
     if (selected.length === 0 || !selectedBook || !selectedBible) return;
     const text = formatVerseInsertion(
-      selected,
+      verses.filter(v => selected.includes(v.verse)),
       selectedBook.bookName,
       chapter,
       selectedBible.abbr,
@@ -218,7 +219,7 @@ export function InsertVerseModal({ visible, onClose, onInsert }: InsertVerseModa
             keyExtractor={(item) => String(item.id)}
             contentContainerStyle={[styles.list, { paddingBottom: contentPadding }]}
             renderItem={({ item }) => {
-              const checked = selected.some((s) => s.verse === item.verse);
+              const checked = selected.includes(item.verse);
               return (
                 <Pressable
                   style={[

@@ -1,6 +1,7 @@
 import * as api from '@/lib/api';
 import { getAll, getFirst, withWriteTransaction } from '@/lib/db';
 import { getIsOnline } from '@/lib/network';
+import { publishVerseRepair } from './verseUpdates';
 import type { Verse } from '@/lib/types';
 
 const keyPrefix = 'bible_fragments_v1:';
@@ -52,6 +53,7 @@ async function repair(bibleId: number): Promise<boolean> {
       [key, bibleId],
     );
   });
+  publishVerseRepair(bibleId, data.verses);
   return true;
 }
 
