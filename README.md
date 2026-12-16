@@ -1,10 +1,12 @@
 # BibliaAPP para Android
 
-La entrega de distribución directa es 4.6.0, código 64. Conserva la identidad de 4.5.2. Al abrir la aplicación con red se pueden corregir las referencias divididas que ya estén guardadas. Las versiones nuevas del servidor y el cliente comprueban el permiso de descarga.
+La entrega de distribución directa es 4.7.1, código 66. Conserva la identidad de 4.5.2. Al abrir la aplicación con red se pueden corregir las referencias divididas que ya estén guardadas. Las versiones nuevas del servidor y el cliente comprueban el permiso de descarga.
 
 La búsqueda sin conexión acepta frases con o sin tilde y conserva la ortografía de la edición al leer y copiar.
 
 En **Notas** puedes capturar una idea, usar cinco plantillas y buscar entre libretas. El editor incluye listas de tareas, índice y búsqueda con reemplazo. **Insertar → Word** añade un DOCX al final y el menú superior permite exportarlo.
+
+Al volver de **Continuar con Google**, la pantalla de acceso espera a que se confirme la sesión. El destino es Inicio o la invitación de grupo pendiente. Si cancelas, puedes volver a intentarlo desde el mismo formulario.
 
 ## Preparación
 

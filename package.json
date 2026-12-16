@@ -66,7 +66,7 @@
     "web": "expo start --web",
     "build:editor": "node scripts/build_editor_bundle.mjs",
     "check": "npm run check:security && npm run check:auth && node scripts/test_editor_roundtrip.cjs && node scripts/test_editor_page.cjs && node scripts/sync_notes.cjs --check && node --test scripts/test_note_workspace.cjs && node scripts/test_note_images.cjs && node scripts/test_keyboard_inset.cjs && node scripts/test_tts_text.cjs && node --test scripts/test_verse_audio.cjs && node scripts/test_group_invite.cjs && npm run check:study && npm run check:games && npm run check:downloads",
-    "check:auth": "node --test scripts/test_auth_session.cjs",
+    "check:auth": "node --test scripts/test_auth_session.cjs scripts/test_google_redirect.cjs",
     "check:downloads": "node scripts/sync_bible.cjs --check && node scripts/test_offline_downloads.cjs",
     "check:study": "node scripts/test_chapter_study.cjs",
     "sync:games": "node scripts/sync_games.cjs",

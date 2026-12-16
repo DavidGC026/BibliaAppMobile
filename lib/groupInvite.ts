@@ -1,3 +1,5 @@
+import { isGoogleRedirect } from './googleRedirect';
+
 export const GROUP_JOIN_PARAM = 'joinGroup';
 
 const CODE_RE = /^[A-F0-9]{8}$/;
@@ -17,7 +19,7 @@ function codeFromSearch(search: string): string | null {
 /** Acepta un código suelto, una URL web `?joinGroup=` o un deep link. */
 export function parseGroupJoinCode(input: string): string | null {
   const trimmed = input.trim();
-  if (!trimmed) return null;
+  if (!trimmed || isGoogleRedirect(trimmed)) return null;
 
   const asCode = normalizeInviteCode(trimmed);
   if (CODE_RE.test(asCode)) return asCode;

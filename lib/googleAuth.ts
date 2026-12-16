@@ -1,10 +1,11 @@
 import * as WebBrowser from 'expo-web-browser';
 
 import { API_BASE_URL, APP_VARIANT } from './config';
+import { GOOGLE_REDIRECTS, isGoogleRedirect } from './googleRedirect';
 
 WebBrowser.maybeCompleteAuthSession();
 
-const MOBILE_REDIRECT = `${APP_VARIANT === 'internal' ? 'bibliaapp-internal' : 'bibliaapp'}://auth/google`;
+const MOBILE_REDIRECT = APP_VARIANT === 'internal' ? GOOGLE_REDIRECTS.internal : GOOGLE_REDIRECTS.public;
 
 export async function signInWithGoogle(): Promise<string> {
   const result = await WebBrowser.openAuthSessionAsync(
@@ -16,7 +17,7 @@ export async function signInWithGoogle(): Promise<string> {
     throw new Error('Inicio de sesión con Google cancelado.');
   }
 
-  if (result.type !== 'success') {
+  if (result.type !== 'success' || !isGoogleRedirect(result.url, MOBILE_REDIRECT)) {
     throw new Error('No se pudo completar el inicio de sesión con Google.');
   }
 
